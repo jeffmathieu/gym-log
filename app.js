@@ -27,7 +27,31 @@ const dateKey = t => { const d = new Date(t); return `${d.getFullYear()}-${Strin
 
 const go = (hash, replace) => replace ? location.replace("#" + hash) : (location.hash = hash);
 const back = () => history.length > 1 ? history.back() : go("home", true);
-const photo = (x, i = 0) => x.custom ? `<span class="photo blank" aria-hidden="true">${esc(x.name[0] || "?")}</span>` : `<img class="photo" src="img/${x.id}-${i}.jpg" alt="" loading="lazy">`;
+const photo = (x, i = 0) => x.custom ? `<span class="photo blank" aria-hidden="true">${esc(x.name[0] || "?")}</span>` : drawing(x.id, i);
+// A drawing is a list of shapes with 1 or 5 moments each; see draw_exercises.mjs
+const place = (s, el) => { const [kind, , w, ...p] = s; if (kind === 1) { el.setAttribute("cx", p[0]); el.setAttribute("cy", p[1]); el.setAttribute("r", w); } else { el.setAttribute("d", "M" + p.join(" ") + (kind ? "Z" : "")); el.setAttribute("stroke-width", w); } };
+const shape = ([kind, c, w, ...p]) => kind === 1 ? `<circle class="c${c} area" cx="${p[0]}" cy="${p[1]}" r="${w}"/>` : `<path class="c${c}${kind ? " area" : ""}" d="M${p.join(" ")}${kind ? "Z" : ""}" stroke-width="${w}"/>`;
+const drawn = new Map();
+function drawing(id, i, label) {
+  const key = id + i + (label || "");
+  if (!drawn.has(key)) drawn.set(key, `<svg class="photo" viewBox="0 0 360 240" preserveAspectRatio="xMidYMid slice" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${(DRAWINGS[id] || []).map(s => shape(s[i ? s.length - 1 : 0])).join("")}</svg>`);
+  return drawn.get(key);
+}
+// Moves the big drawing on the exercise screen: to the end position, a short stop, and back
+let moving = 0;
+function move() {
+  cancelAnimationFrame(moving);
+  const svg = app.querySelector(".demo[data-move] svg"), d = svg && DRAWINGS[svg.parentNode.dataset.move];
+  if (!d || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const parts = d.map((s, i) => [s, svg.children[i]]).filter(([s]) => s.length > 1), began = performance.now();
+  const step = now => {
+    if (!svg.isConnected) return;
+    const c = (now - began) % 3600 / 1800, x = Math.max(0, Math.min(1, ((c < 1 ? c : 2 - c) - .14) / .72)), at = x * x * (3 - 2 * x) * 4, a = Math.min(3, Math.floor(at)), f = at - a;
+    for (const [s, el] of parts) place(s[a].map((v, k) => k < 2 ? v : +(v + (s[a + 1][k] - v) * f).toFixed(1)), el);
+    moving = requestAnimationFrame(step);
+  };
+  moving = requestAnimationFrame(step);
+}
 const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICONS = { home: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", exercises: "M4 5h7v6H4zM4 14h7v6H4zM15 7h6M15 11h4M15 16h6M15 20h4", history: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", back: "M15 5l-7 7 7 7", check: "M5 12.5l4.5 4.5L19 7.5", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0" };
 const top_ = (title, right = "") => `<header class="top"><button class="round" data-do="back" aria-label="Back">${icon(ICONS.back)}</button><h1>${title}</h1>${right}</header>`;
@@ -42,7 +66,7 @@ function ask(title, yes, no = "Cancel") {
 }
 
 /* ---------- screens ---------- */
-const workoutRow = w => `<a class="row" href="#w/${w.id}"><span class="stack">${w.items.slice(0, 3).map(i => photo(exercise(i.ex))).join("")}</span>
+const workoutRow = w => `<a class="row" href="#w/${w.id}"><span class="stack">${photo(exercise(w.items[0]?.ex), 1)}</span>
   <span class="grow"><b>${esc(w.name)}</b><small>${day(w.start)} · ${plural(w.items.reduce((n, i) => n + i.sets.length, 0), "set")} · ${length(w)}</small></span></a>`;
 
 const screens = {
@@ -59,7 +83,7 @@ const screens = {
     ${a ? `<a class="btn" href="#workout">Continue ${esc(a.name)}</a>` : `<button class="btn" data-do="start">Start empty workout</button>`}
     <h2>Routines <a href="#routine/new">New</a></h2>
     <div class="routines">${state.routines.map(r => `<article class="routine">
-      <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 3).map(i => photo(exercise(i.ex), 1)).join("")}</span>
+      <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 4).map(i => photo(exercise(i.ex), 1)).join("")}</span>
       <b>${esc(r.name)}</b><small>${plural(r.items.length, "exercise")}</small></button>
       <a class="edit" href="#routine/${r.id}" aria-label="Edit ${esc(r.name)}">Edit</a></article>`).join("") || `<p class="soft">No routines yet. Make one to start faster.</p>`}</div>
     <h2>Body weight</h2>
@@ -79,7 +103,7 @@ const screens = {
     const x = exercise(id), past = sessions(state, id), old = past.flatMap(s => s.sets), [label, unit, f] = score[x.kind];
     const best = old.length ? old.reduce((a, b) => beats(x.kind, b, [a]) ? b : a) : null;
     return `${top_(esc(x.name))}
-      ${x.custom ? "" : `<div class="demo" role="img" aria-label="${esc(x.name)}, start and end position"><img src="img/${x.id}-0.jpg" alt=""><img src="img/${x.id}-1.jpg" alt=""></div>`}
+      ${x.custom ? "" : `<div class="demo" data-move="${x.id}">${drawing(x.id, 0, x.name)}${drawing(x.id, 1)}</div>`}
       <p class="tags">${[x.group, cap(x.gear), ...(x.muscles || []).map(cap)].filter((t, i, a) => t && a.findIndex(u => u.toLowerCase() === t.toLowerCase()) === i).map(t => `<span>${esc(t)}</span>`).join("")}</p>
       ${best ? `<div class="facts"><div><small>Best set</small><b>${setText(x.kind, best)}</b></div><div><small>Times done</small><b>${past.length}</b></div></div>
         ${past.length > 1 ? `<h2>${label}</h2>${line(past.slice(0, 20).reverse().map(s => ({ t: s.start, v: Math.max(...s.sets.map(f)) })), unit)}` : ""}
@@ -192,7 +216,7 @@ function render() {
   const main = ["home", "exercises", "history"].includes(name);
   tabs.hidden = !main;
   if (main) tabs.innerHTML = [["home", "Workout"], ["exercises", "Exercises"], ["history", "History"]].map(([k, l]) => `<a href="#${k}" ${k === name ? 'aria-current="page"' : ""}>${icon(ICONS[k])}${l}</a>`).join("");
-  scrollTo(0, y); lastRoute = key; drawRest();
+  scrollTo(0, y); lastRoute = key; drawRest(); move();
 }
 addEventListener("hashchange", () => {
   const [name] = route();
