@@ -109,6 +109,21 @@ function muscleMap(workouts, id) {
 const SPANS = { 7: "Week", 30: "Month", 90: "3 months", 0: "All" }; // days, 0 is everything
 let span = 7;
 try { const s = localStorage.getItem("gym-log-map"); if (s in SPANS) span = +s; } catch {}
+let mapMode = "Volume";
+try { if (localStorage.getItem("gym-log-mode") === "Strength") mapMode = "Strength"; } catch {}
+const badge = t => `<svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l8.5 3.2v6.4c0 5.3-3.6 9.3-8.5 11.4-4.9-2.1-8.5-6.1-8.5-11.4V4.7z" fill="${TIERS[t][1]}"/><path d="M12 6.2l1.8 3.7 4 .5-3 2.8.8 4-3.6-2-3.6 2 .8-4-3-2.8 4-.5z" fill="#fff" fill-opacity=".85"/></svg>`;
+const rankFrom = r => `${exercise(r.ex).name}, ${setText(exercise(r.ex).kind, r.set).replaceAll(" ", "\u00a0")}`;
+function strengthMap() {
+  const r = ranks(state);
+  if (!r) return `<p class="soft gap">To compare you with other lifters, the app needs your sex and body weight.</p><a class="btn plain" href="#calories">Fill in</a>`;
+  const list = Object.entries(r).sort((a, b) => b[1].score - a[1].score);
+  return `${figure(m => r[m] ? TIERS[r[m].tier][1] : "var(--skin)", list.length ? list.map(([m, x]) => `${cap(m)} ${TIERS[x.tier][0]}`).join(", ") : "No tiers yet", "muscle")}
+    <p class="legend tiers" aria-hidden="true">${TIERS.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</p>
+    <p class="soft center" data-map role="status">${list.length ? "Tap a muscle to see its tier" : "Log some sets to get your first tiers"}</p><a class="btn plain" href="#ranks">See all tiers</a>`;
+}
+const musclesBlock = () => `<h2>Muscles <span class="soft">${mapMode === "Strength" ? "Past half year" : span ? `Last ${span} days` : "All workouts"}</span></h2>
+  <div class="choices spans two-up">${["Volume", "Strength"].map(m => `<button data-do="map-mode" data-v="${m}" aria-pressed="${mapMode === m}">${m}</button>`).join("")}</div>
+  ${mapMode === "Strength" ? strengthMap() : `${muscleMap(mapWorkouts(), "map")}<div class="choices spans gap">${[7, 30, 90, 0].map(d => `<button data-do="span" data-v="${d}" aria-pressed="${span === d}">${SPANS[d]}</button>`).join("")}</div>`}`;
 const mapWorkouts = () => state.workouts.filter(w => !span || w.start > Date.now() - span * DAY);
 const latestWeight = () => state.weights.slice().sort((a, b) => b.id < a.id ? -1 : 1)[0];
 const setProfile = p => { state.profile = { ...state.profile, ...p, updated: Date.now() }; };
@@ -136,7 +151,7 @@ const screens = {
       <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 4).map(i => photo(exercise(i.ex), 1)).join("")}</span>
       <b>${esc(r.name)}</b><small>${plural(r.items.length, "exercise")}</small></button>
       <a class="edit" href="#routine/${r.id}" aria-label="Edit ${esc(r.name)}">Edit</a></article>`).join("") || `<p class="soft">No routines yet. Make one to start faster.</p>`}</div>
-    <h2>Muscles <span class="soft">${span ? `Last ${span} days` : "All workouts"}</span></h2><div class="choices spans">${[7, 30, 90, 0].map(d => `<button data-do="span" data-v="${d}" aria-pressed="${span === d}">${SPANS[d]}</button>`).join("")}</div>${muscleMap(mapWorkouts(), "map")}
+    ${musclesBlock()}
     <h2>Body weight</h2>
     <form class="weigh" data-form="weigh"><label class="grow">${bw ? `${show(bw.kg)} kg <small>${day(new Date(bw.id.slice(3) + "T12:00").getTime())}</small>` : `<small>Not logged yet</small>`}</label>
       <input name="kg" inputmode="decimal" placeholder="kg" aria-label="Body weight today in kg" autocomplete="off"><button class="small">Log today</button></form>
@@ -241,6 +256,17 @@ const screens = {
       <h2>Goal</h2>${choice(Object.keys(AIMS), m.aim, "aim")}<p class="soft gap">${AIMS[m.aim].sets} sets of ${AIMS[m.aim].lo} to ${AIMS[m.aim].hi} reps</p>
       <h2>Length</h2>${choice(Object.keys(SIZES), m.size, "size")}<p class="soft gap">${Math.max(SIZES[m.size], m.parts.length)} exercises</p>
       <div class="foot"><button class="btn" data-do="plan" ${m.parts.length ? "" : "disabled"}>${m.parts.length ? "Make workout" : "Choose at least one muscle"}</button></div>`;
+  },
+
+  ranks() {
+    const r = ranks(state); if (!r) return `${top_("Tiers")}${strengthMap()}`;
+    const all = Object.values(PARTS).flat(), have = all.filter(m => r[m]).sort((a, b) => r[b].score - r[a].score), none = all.filter(m => !r[m]), avg = overall(r);
+    return `${top_("Tiers")}
+      ${avg == null ? `<p class="soft">Log some sets to get your first tiers.</p>` : `<div class="rank first">${badge(Math.floor(avg))}<span class="grow"><small>Average of ${plural(have.length, "muscle")}</small><b>${TIERS[Math.floor(avg)][0]}</b></span></div>`}
+      ${have.map(m => { const x = r[m], [name, color] = TIERS[x.tier]; return `<a class="rank" href="#ex/${x.ex}">${badge(x.tier)}<span class="grow"><b>${cap(m)} <em style="--t:${color}">${name}</em></b><small>Stronger than ${x.percent}%. ${esc(rankFrom(x))}</small>
+        <i class="bar"><i style="width:${x.tier === 5 ? 100 : Math.max(3, (x.score - x.tier) * 100)}%;background:${color}"></i></i>${x.next ? `<small>${TIERS[x.tier + 1][0]} at ${x.next}</small>` : ""}</span></a>`; }).join("")}
+      ${none.length ? `<h2>No tier yet</h2><p class="soft">${none.map(cap).join(", ")}</p>` : ""}
+      <h2>How it works</h2><p class="soft">Your best set of the past half year is compared with lifters of your sex who log on Strength Level, for your body weight. They train seriously, so Gold is already good. Dumbbells count as the weight of one dumbbell. Half of those lifters reach Diamond, 20% reach Emerald and 5% reach Legend.</p>`;
   },
 
   strength() {
@@ -352,7 +378,14 @@ const put = (list, r) => { r.updated = Date.now(); state[list] = [...state[list]
 const remove = (list, id) => { state[list] = state[list].filter(x => x.id !== id); state.deleted[id] = Date.now(); };
 const actions = {
   back,
-  muscle({ m }, el) { const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : mapWorkouts())[m] || 0; app.querySelector("[data-map]").textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`; app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m)); },
+  "map-mode"({ v }) { mapMode = v; try { localStorage.setItem("gym-log-mode", v); } catch {} render(); },
+  muscle({ m }) {
+    app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m));
+    const at = app.querySelector("[data-map]");
+    if (route()[0] === "home" && mapMode === "Strength") { const r = ranks(state)?.[m]; at.innerHTML = r ? `<b>${cap(m)}: ${TIERS[r.tier][0]}</b>, stronger than ${r.percent}%<br>${esc(rankFrom(r))}` : `${cap(m)}: no tier yet`; return; }
+    const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : mapWorkouts())[m] || 0;
+    at.textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`;
+  },
   span({ v }) { span = +v; try { localStorage.setItem("gym-log-map", v); } catch {} render(); },
   part({ v, m }) { const p = v || partOf(m); maker.parts = maker.parts.includes(p) ? maker.parts.filter(x => x !== p) : [...maker.parts, p]; render(); },
   aim({ v }) { maker.aim = v; render(); },
@@ -426,8 +459,11 @@ const actions = {
     if (!items.length) { await ask("Tick at least one set first.", "OK", "Close"); return; }
     const open = a.items.flatMap(i => i.sets).filter(s => !s.done && Object.values(s).some(v => typeof v === "number")).length;
     if (open && !await ask(`${plural(open, "filled-in set")} not ticked. Finish without ${open === 1 ? "it" : "them"}?`, "Finish anyway", "Go back")) return;
+    const before = ranks(state);
     put("workouts", { id: a.id, name: a.name, start: a.start, end: a.end || Date.now(), items, ...(a.note?.trim() && { note: a.note.trim() }) });
+    const after = ranks(state), up = a.editing ? [] : promoted(before, after);
     state.active = null; rest = null; save(); go("w/" + a.id, true);
+    if (up.length) await ask(`Tier up! ${up.map(m => `${cap(m)} is now ${TIERS[after[m].tier][0]}`).join(". ")}.`, "Nice", "Close");
   },
   async discard() {
     if (!await ask(state.active.editing ? "Drop your changes?" : "Discard this workout?", state.active.editing ? "Drop changes" : "Discard", "Keep going")) return;

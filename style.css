@@ -178,3 +178,10 @@ main.make { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
 .lift dt { font-size: 13px; color: var(--soft); } .lift dd { margin: 0; font-weight: 650; }
 .huge { font-size: 34px !important; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; } .two label { font-weight: 600; } .two input { width: 100%; height: 52px; padding: 0 14px; margin-top: 6px; background: var(--fill); }
+.two-up { grid-template-columns: 1fr 1fr; }
+svg.badge { width: 44px; height: 44px; flex: none; stroke: none; }
+.tiers { flex-wrap: wrap; gap: 4px 12px; font-size: 13px; } .tiers span { display: flex; align-items: center; gap: 5px; } .tiers i { width: 11px; height: 11px; background: none; }
+.rank { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); } .rank b, .rank small { display: block; }
+.rank em { font-style: normal; font-size: 14px; padding: 1px 9px; border-radius: 9px; margin-left: 4px; background: color-mix(in srgb, var(--t) 24%, transparent); }
+.rank.first b { font-size: 26px; } .rank.first .badge { width: 64px; height: 64px; }
+.bar { display: block; height: 6px; border-radius: 3px; background: var(--fill); margin: 7px 0 4px; overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 3px; }

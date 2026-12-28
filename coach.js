@@ -1,5 +1,5 @@
 // Muscle map, workout maker, 1-rep max and calories. No screen code here, so it can be tested on its own.
-// The sums for the map, the 1-rep max and calories are also in Sources/Coach.swift: change both.
+// The sums for the map, the tiers, the 1-rep max and calories are also in Sources/Coach.swift: change both.
 const PARTS = { // what you can choose → the muscles in the exercise list
   Chest: ["chest"], Back: ["lats", "middle back", "lower back", "traps"], Shoulders: ["shoulders"], Biceps: ["biceps"], Triceps: ["triceps"], Forearms: ["forearms"],
   Core: ["abdominals"], Quads: ["quadriceps"], Hamstrings: ["hamstrings"], Glutes: ["glutes", "abductors", "adductors"], Calves: ["calves"]
@@ -79,6 +79,45 @@ function liftMax(state, id, now = Date.now()) {
   return all.length ? all.reduce((a, b) => b.max > a.max ? b : a) : null;
 }
 
+/* ---------- tiers ---------- */
+// How strong each muscle is next to other lifters of your sex and body weight. The limits are 5, 20, 50, 80 and 95% (see standards.js).
+const TIERS = [["Bronze", "#b8733f"], ["Silver", "#9aabc2"], ["Gold", "#f0bf2c"], ["Diamond", "#4fc3f0"], ["Emerald", "#22b573"], ["Legend", "#e5484d"]];
+const PERCENT = [0, 5, 20, 50, 80, 95];
+const ALSO_RANKS = { deadlift: ["lower back"], "sumo-deadlift": ["lower back"], "romanian-deadlift": ["lower back", "glutes"], squat: ["glutes"] }; // clearly trained by these too
+// 0 to 5: the whole part is the tier, the rest how far you are to the next one
+function tierScore(v, limits) {
+  const i = limits.filter(l => l <= v).length;
+  return i === 0 ? v / limits[0] : i === 5 ? 5 : i + (v - limits[i - 1]) / (limits[i] - limits[i - 1]);
+}
+// Your best set per muscle in the past half year. null without your sex and body weight.
+function ranks(state, now = Date.now()) {
+  const sex = state.profile?.sex, kg = state.weights.reduce((a, w) => !a || w.id > a.id ? w : a, null)?.kg;
+  if (!sex || !kg) return null;
+  const out = {}, sets = [];
+  for (const w of state.workouts) if (now - w.start < 182 * 864e5) for (const i of w.items) for (const s of i.sets) sets.push([i.ex, s]);
+  for (const [ex, s] of Object.entries(state.profile.lifts || {})) sets.push([ex, s]);
+  for (const [ex, s] of sets) {
+    const std = STANDARDS[ex], x = std && findEx(state, ex); if (!x || !(s.reps > 0)) continue;
+    const reps = Math.min(s.reps, 15), limits = std[sex];
+    // Extra weight on a pull-up counts as the reps you could do without it
+    const v = std.reps ? (s.kg ? ((kg + s.kg) / kg * (1 + reps / 30) - 1) * 30 : s.reps) : oneRepMax({ kg: s.kg || 0, reps }) / kg;
+    if (!(v > 0)) continue;
+    const score = tierScore(v, limits), tier = Math.floor(score);
+    for (const m of [...x.muscles, ...ALSO_RANKS[ex] || []]) if (!out[m] || score > out[m].score) {
+      let next = null;
+      if (tier < 5) {
+        if (std.reps) next = `${Math.ceil(limits[tier])} reps`;
+        else { const raw = limits[tier] * kg / (reps > 1 ? 1 + reps / 30 : 1), step = stepOf(x, raw); next = `${show(Math.ceil(raw / step - 1e-9) * step)} kg × ${reps}`; }
+      }
+      out[m] = { score, tier, percent: Math.round(tier === 5 ? 95 : PERCENT[tier] + (PERCENT[tier + 1] - PERCENT[tier]) * (score - tier)), ex, set: s, next };
+    }
+  }
+  return out;
+}
+const overall = r => { const all = Object.values(r || {}); return all.length ? all.reduce((t, x) => t + x.score, 0) / all.length : null; };
+// Muscles that went up a tier. A first tier doesn't count.
+const promoted = (before, after) => Object.keys(after || {}).filter(m => before?.[m] && after[m].tier > before[m].tier);
+
 /* ---------- calories ---------- */
 const DAILY = [[1.2, "Mostly sitting, no sport"], [1.375, "Sport 1 to 3 times a week"], [1.55, "Sport 3 to 5 times a week"], [1.725, "Sport 6 to 7 times a week"]];
 const WEIGHT_AIMS = { lose: ["Lose", .85], keep: ["Keep", 1], gain: ["Gain", 1.1] };
@@ -109,4 +148,4 @@ function addHealth(state, text) {
   return weights === state.weights ? state : { ...state, weights };
 }
 
-if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, addHealth, findEx });
+if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx });
