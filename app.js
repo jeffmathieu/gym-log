@@ -8,7 +8,39 @@ function load() {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); notice = ""; }
   catch { notice = "This phone has no space left to save. Export your log in Settings."; }
+  clearTimeout(syncSoon); syncSoon = setTimeout(sync, 1500);
 }
+
+/* ---------- upload to GitHub ---------- */
+// The key is kept apart from the log, so it is never in a file you send or in the upload itself
+const LINK = "gym-log-github";
+let link = null, syncing = false, syncSoon = 0;
+try { link = JSON.parse(localStorage.getItem(LINK)); } catch {}
+const saveLink = () => link ? localStorage.setItem(LINK, JSON.stringify(link)) : localStorage.removeItem(LINK);
+const PROBLEMS = {
+  key: "GitHub no longer accepts the key. It may have expired. Make a new one and paste it in Settings.",
+  access: "The key can't open gym-log-data. Give it access to that repository.",
+  write: "The key can read but not upload. Set Contents to Read and write.",
+  unreadable: "The log on GitHub can't be read, so nothing was changed there.",
+  busy: "GitHub didn't answer properly. The app tries again by itself.",
+  offline: "No connection. The app uploads when you're back online."
+};
+const needsYou = () => link && ["key", "access", "write", "unreadable"].includes(link.error);
+const unsent = () => link && signature(state) !== link.sig;
+// Draws the screen again, unless that would get in the way of what you are doing
+const refresh = () => { if (["home", "settings", "history", "w"].includes(route()[0]) && !document.activeElement?.matches("input, textarea") && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } };
+async function sync(always) {
+  if (!link || syncing || (always !== true && !unsent())) return;
+  const mine = link;
+  syncing = true;
+  const { sig, error } = await syncLog({ key: mine.key, get: () => state, set: s => { state = s; save(); }, fetch: (...a) => fetch(...a) });
+  syncing = false;
+  if (link !== mine) return;
+  if (error) link.error = error; else { delete link.error; link.sig = sig; link.at = Date.now(); }
+  saveLink(); refresh();
+  if (!error && unsent()) { clearTimeout(syncSoon); syncSoon = setTimeout(sync, 1500); }
+}
+const uploadText = () => link.error ? PROBLEMS[link.error] : !link.at || unsent() ? "Uploading…" : `Up to date. Last upload: ${day(link.at).toLowerCase()}, ${new Date(link.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 const setLine = (kind, sets) => sets.map(s => setText(kind, s).replaceAll(" ", "\u00a0")).join(" · "); // each set stays on one line
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const allExercises = () => [...EXERCISES, ...state.custom];
@@ -79,7 +111,7 @@ const screens = {
     }).join("");
     const bw = state.weights.slice().sort((a, b) => b.id < a.id ? -1 : 1)[0], a = state.active;
     return `<header class="top"><h1 class="big">Gym Log</h1><a class="round" href="#settings" aria-label="Settings">${icon(ICONS.gear)}</a></header>
-    <ul class="week" aria-label="This week">${week}</ul>
+    ${needsYou() ? `<a class="warn problem" href="#settings">Your log is not uploading. Open Settings to fix it.</a>` : ""}<ul class="week" aria-label="This week">${week}</ul>
     ${a ? `<a class="btn" href="#workout">Continue ${esc(a.name)}</a>` : `<button class="btn" data-do="start">Start empty workout</button>`}
     <h2>Routines <a href="#routine/new">New</a></h2>
     <div class="routines">${state.routines.map(r => `<article class="routine">
@@ -136,7 +168,7 @@ const screens = {
       ${w.items.map(i => { const x = exercise(i.ex); return `<section class="done"><a href="#ex/${x.id}">${photo(x)}<b>${esc(x.name)}</b></a>
         <ol>${i.sets.map(s => `<li>${setText(x.kind, s)}${isBest(i.ex, s) ? `<em>Record</em>` : ""}</li>`).join("")}</ol></section>`; }).join("")}
       ${w.note ? `<h2>Note</h2><p class="note">${esc(w.note)}</p>` : ""}
-      ${w.updated > state.sentAt ? `<button class="btn plain" data-do="export">Send log to your Mac</button>` : ""}
+      ${!link && w.updated > state.sentAt ? `<button class="btn plain" data-do="export">Send log to your Mac</button>` : ""}
       <button class="btn plain danger" data-do="delete-workout" data-id="${id}">Delete workout</button>`;
   },
 
@@ -173,8 +205,12 @@ const screens = {
 
   settings() {
     return `${top_("Settings")}
-      <h2>Send to your Mac</h2><p class="soft">Shares your whole log as one file. AirDrop it to your Mac and Gym Log there adds it to your graphs.</p>
-      <button class="btn" data-do="export">Send log</button><p class="soft">${state.sentAt ? `Last sent: ${day(state.sentAt)}` : "Not sent yet"}</p>
+      <h2>Automatic upload</h2>
+      ${link ? `<p class="${needsYou() ? "warn" : "soft"}" role="status">${uploadText()}</p><button class="btn plain" data-do="sync">Upload now</button><button class="btn plain danger" data-do="unlink">Turn off or change key</button>`
+        : `<p class="soft">Saves your log in your private GitHub repository after every workout. Your Mac gets it from there, and it is your backup.</p>
+      <form class="stackform" data-form="link"><label>GitHub key<input name="key" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn">Turn on</button></form>`}
+      <h2>Send as a file</h2><p class="soft">Shares your whole log as one file, for example with AirDrop to your Mac.</p>
+      <button class="btn ${link ? "plain" : ""}" data-do="export">Send log</button><p class="soft">${state.sentAt ? `Last sent: ${day(state.sentAt)}` : "Not sent yet"}</p>
       <h2>Rest timer</h2><div class="choices">${[0, 60, 90, 120, 180].map(s => `<button data-do="rest" data-s="${s}" aria-pressed="${state.rest === s}">${s ? clock(s * 1000) : "Off"}</button>`).join("")}</div>
       <h2>Restore</h2><p class="soft">Adds the workouts from a log file. Nothing on this phone is lost.</p>
       <label class="btn plain">Choose file<input type="file" accept=".json,.txt,application/json,text/plain" data-import hidden></label>`;
@@ -336,6 +372,8 @@ const actions = {
     if (used) { await ask("This exercise is used in a workout or routine, so it can't be deleted.", "OK", "Close"); return; }
     if (await ask("Delete this exercise?", "Delete")) { remove("custom", id); save(); back(); }
   },
+  async sync() { delete link.error; delete link.sig; refresh(); await sync(true); },
+  async unlink() { if (await ask("Turn off automatic upload? Your workouts stay on this phone and on GitHub.", "Turn off")) { link = null; saveLink(); render(); } },
   rest({ s }) { state.rest = +s; save(); render(); },
   "rest-add"({ s }) { rest.until += s * 1000; rest.total = Math.max(rest.total, rest.until - Date.now()); drawRest(); },
   "rest-stop"() { rest = null; drawRest(); },
@@ -380,6 +418,18 @@ document.addEventListener("submit", e => {
     if (!(kg >= 20 && kg <= 400)) { f.kg.classList.add("bad"); f.kg.focus(); return; }
     put("weights", { id: "bw-" + dateKey(Date.now()), kg }); save(); render();
   }
+  if (f.dataset.form === "link") {
+    const key = v.key.trim(), button = f.querySelector("button");
+    if (!key.startsWith("github_pat_")) { f.key.classList.add("bad"); ask(key.startsWith("ghp_") ? "That key opens your whole GitHub. Make a fine-grained one for gym-log-data only." : "That is not the right kind of key. It starts with github_pat_.", "OK", "Close"); return; }
+    button.disabled = true; button.textContent = "Checking…";
+    const before = state.workouts.length;
+    syncLog({ key, get: () => state, set: s => { state = s; save(); }, fetch: (...a) => fetch(...a) }).then(async ({ sig, error }) => {
+      if (error) { button.disabled = false; button.textContent = "Turn on"; await ask(error === "key" ? "GitHub doesn't accept this key. Copy it again." : error === "offline" ? "No connection. Try again when you're online." : error === "busy" ? "GitHub didn't answer properly. Try again in a minute." : PROBLEMS[error], "OK", "Close"); return; }
+      link = { key, sig, at: Date.now() }; saveLink(); document.activeElement?.blur();
+      if (route()[0] === "settings") render();
+      if (state.workouts.length > before) await ask(`${plural(state.workouts.length - before, "workout")} restored from GitHub.`, "OK", "Close");
+    });
+  }
   if (f.dataset.form === "custom" && v.name.trim()) {
     const x = { id: "x-" + newId(), name: v.name.trim(), group: v.group, kind: v.kind, custom: true };
     put("custom", x); picked = [...picked, x.id]; save(); back();
@@ -388,6 +438,9 @@ document.addEventListener("submit", e => {
 
 if (!location.hash) history.replaceState(null, "", "#home");
 render();
+sync(true);
+addEventListener("online", () => sync());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
 navigator.storage?.persist?.();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 // Keep the screen on during a workout

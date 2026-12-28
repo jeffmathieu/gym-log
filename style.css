@@ -23,6 +23,7 @@ b { font-weight: 650; }
 .soft { color: var(--soft); font-size: 15px; margin: 4px 0 12px; }
 .empty { text-align: center; margin: 48px 0; }
 .warn { background: var(--danger); color: var(--bg); padding: 10px 14px; border-radius: 12px; }
+.problem { display: block; margin-bottom: 14px; }
 .grow { flex: 1; min-width: 0; }
 
 .top { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 14px; }
