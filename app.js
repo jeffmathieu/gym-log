@@ -106,7 +106,10 @@ function muscleMap(workouts, id) {
   return `${figure(m => sets[m] ? heat(sets[m] / most) : "var(--none)", top.length ? "Sets: " + top.map(say).join(", ") : "Nothing trained", "muscle")}
     <p class="legend" aria-hidden="true">Low <i></i> High volume</p><p class="soft center" id="${id}" data-map role="status">${top.length ? "Tap a muscle to see its sets" : "Nothing trained in this period"}</p>`;
 }
-const lastWeek = () => state.workouts.filter(w => w.start > Date.now() - 7 * DAY);
+const SPANS = { 7: "Week", 30: "Month", 90: "3 months", 0: "All" }; // days, 0 is everything
+let span = 7;
+try { const s = localStorage.getItem("gym-log-map"); if (s in SPANS) span = +s; } catch {}
+const mapWorkouts = () => state.workouts.filter(w => !span || w.start > Date.now() - span * DAY);
 const latestWeight = () => state.weights.slice().sort((a, b) => b.id < a.id ? -1 : 1)[0];
 const setProfile = p => { state.profile = { ...state.profile, ...p, updated: Date.now() }; };
 let maker = { parts: [], aim: "Muscle", size: "Normal", plan: null };
@@ -133,7 +136,7 @@ const screens = {
       <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 4).map(i => photo(exercise(i.ex), 1)).join("")}</span>
       <b>${esc(r.name)}</b><small>${plural(r.items.length, "exercise")}</small></button>
       <a class="edit" href="#routine/${r.id}" aria-label="Edit ${esc(r.name)}">Edit</a></article>`).join("") || `<p class="soft">No routines yet. Make one to start faster.</p>`}</div>
-    <h2>Muscles <span class="soft">Last 7 days</span></h2>${muscleMap(lastWeek(), "map")}
+    <h2>Muscles <span class="soft">${span ? `Last ${span} days` : "All workouts"}</span></h2><div class="choices spans">${[7, 30, 90, 0].map(d => `<button data-do="span" data-v="${d}" aria-pressed="${span === d}">${SPANS[d]}</button>`).join("")}</div>${muscleMap(mapWorkouts(), "map")}
     <h2>Body weight</h2>
     <form class="weigh" data-form="weigh"><label class="grow">${bw ? `${show(bw.kg)} kg <small>${day(new Date(bw.id.slice(3) + "T12:00").getTime())}</small>` : `<small>Not logged yet</small>`}</label>
       <input name="kg" inputmode="decimal" placeholder="kg" aria-label="Body weight today in kg" autocomplete="off"><button class="small">Log today</button></form>
@@ -349,7 +352,8 @@ const put = (list, r) => { r.updated = Date.now(); state[list] = [...state[list]
 const remove = (list, id) => { state[list] = state[list].filter(x => x.id !== id); state.deleted[id] = Date.now(); };
 const actions = {
   back,
-  muscle({ m }, el) { const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : lastWeek())[m] || 0; app.querySelector("[data-map]").textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`; app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m)); },
+  muscle({ m }, el) { const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : mapWorkouts())[m] || 0; app.querySelector("[data-map]").textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`; app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m)); },
+  span({ v }) { span = +v; try { localStorage.setItem("gym-log-map", v); } catch {} render(); },
   part({ v, m }) { const p = v || partOf(m); maker.parts = maker.parts.includes(p) ? maker.parts.filter(x => x !== p) : [...maker.parts, p]; render(); },
   aim({ v }) { maker.aim = v; render(); },
   size({ v }) { maker.size = v; render(); },

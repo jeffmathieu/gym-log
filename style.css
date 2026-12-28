@@ -168,6 +168,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .body .m { cursor: pointer; } .body .m.on { stroke: var(--ink); stroke-width: 3; }
 .legend { display: flex; justify-content: center; align-items: center; gap: 10px; color: var(--soft); font-size: 14px; font-weight: 600; }
 .legend i { width: 84px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, rgb(253 240 143), rgb(240 150 74), rgb(222 79 74)); }
+.spans { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 14px; } .spans button { padding: 0 4px; }
 .center { text-align: center; } h2 .soft { font-weight: 400; margin: 0; } .gap { margin-top: 10px; }
 .goal { display: block; color: var(--accent); } .aim { display: block; font-weight: 600; color: var(--accent); }
 main.make { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
