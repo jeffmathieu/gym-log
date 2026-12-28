@@ -3,13 +3,15 @@ const REPO = "jeffmathieu/gym-log-data", FILE = "log.json", API = "https://api.g
 
 const sorted = list => (list || []).slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 // The same text for the same log, whatever the order of the records, so nothing is uploaded twice
-const signature = d => JSON.stringify([d.rest, Object.entries(d.deleted || {}).sort(([a], [b]) => a < b ? -1 : 1), ...LISTS.map(l => sorted(d[l]))]);
+const signature = d => JSON.stringify([d.rest, d.profile || null, Object.entries(d.deleted || {}).sort(([a], [b]) => a < b ? -1 : 1), ...LISTS.map(l => sorted(d[l]))]);
 const toBase64 = text => { let s = ""; for (const b of new TextEncoder().encode(text)) s += String.fromCharCode(b); return btoa(s); };
 const fromBase64 = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), c => c.charCodeAt(0)));
 
 // Reads the online log, merges it with this phone's, and uploads the result if that changed anything.
+// Also adds new body weights that an iPhone Shortcut saved in the health folder.
 // Returns { sig } when both are the same, or { error }: key, access, write, unreadable, busy or offline.
 // get and set reach the live state, because sets can be ticked while this waits for the network.
+const health = { seen: null };
 async function syncLog({ key, get, set, fetch }) {
   const call = (path, more = {}) => fetch(`${API}/repos/${REPO}${path}`, { cache: "no-store", ...more, headers: { Accept: "application/vnd.github+json", ...more.headers, Authorization: "Bearer " + key } });
   try {
@@ -37,6 +39,13 @@ async function syncLog({ key, get, set, fetch }) {
         if (!here.workouts.length && typeof remote.rest === "number") next.rest = remote.rest;
         if (signature(next) !== signature(here)) set(next);
       }
+      if (!turn) {
+        const dir = await call("/git/trees/HEAD:health"), newest = dir.ok && (await dir.json()).tree.filter(f => f.type === "blob" && f.path.endsWith(".txt")).map(f => [f.path, f.sha]).sort().at(-1);
+        if (newest && newest[1] !== health.seen) {
+          const file = await call("/git/blobs/" + newest[1]);
+          if (file.ok) { const here = get(), next = addHealth(here, fromBase64((await file.json()).content)); if (next !== here) set(next); health.seen = newest[1]; }
+        }
+      }
       const now = get(), sig = signature(now);
       if (remote && signature(remote) === sig) return { sig };
       const w = await call("/contents/" + FILE, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Update log", content: toBase64(exportText(now)), ...(sha && { sha }) }) });
@@ -50,4 +59,4 @@ async function syncLog({ key, get, set, fetch }) {
   } catch { return { error: "offline" }; }
 }
 
-if (typeof module !== "undefined") Object.assign(module.exports, { syncLog, signature, toBase64, fromBase64 });
+if (typeof module !== "undefined") Object.assign(module.exports, { syncLog, signature, health, toBase64, fromBase64 });

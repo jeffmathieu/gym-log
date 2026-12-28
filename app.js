@@ -96,6 +96,21 @@ function ask(title, yes, no = "Cancel") {
   });
 }
 
+// The front and back figure. color gives each muscle its fill; act makes the muscles buttons.
+const bodyShapes = v => BODY[v].map(([m, x, y, ...c]) => [m, `M${x} ${y}C${c.join(" ")}Z`]);
+const figure = (color, label, act) => `<div class="body">${["front", "back"].map(v => `<svg viewBox="-104 -2 208 452" role="img" aria-label="${v === "front" ? "Front" : "Back"}. ${label}">${bodyShapes(v).map(([m, d]) =>
+  `<path d="${d}" ${m ? `class="m" style="fill:${color(m)}" data-m="${m}" ${act ? `data-do="${act}"` : ""}` : ""}/>`).join("")}</svg>`).join("")}</div>`;
+function muscleMap(workouts, id) {
+  const sets = muscleSets(state, workouts), most = Math.max(...Object.values(sets), 0), top = Object.entries(sets).sort((a, b) => b[1] - a[1]);
+  const say = ([m, n]) => `${cap(m)} ${show(n)}`;
+  return `${figure(m => sets[m] ? heat(sets[m] / most) : "var(--none)", top.length ? "Sets: " + top.map(say).join(", ") : "Nothing trained", "muscle")}
+    <p class="legend" aria-hidden="true">Low <i></i> High volume</p><p class="soft center" id="${id}" data-map role="status">${top.length ? "Tap a muscle to see its sets" : "Nothing trained in this period"}</p>`;
+}
+const lastWeek = () => state.workouts.filter(w => w.start > Date.now() - 7 * DAY);
+const latestWeight = () => state.weights.slice().sort((a, b) => b.id < a.id ? -1 : 1)[0];
+const setProfile = p => { state.profile = { ...state.profile, ...p, updated: Date.now() }; };
+let maker = { parts: [], aim: "Muscle", size: "Normal", plan: null };
+
 /* ---------- screens ---------- */
 const workoutRow = w => `<a class="row" href="#w/${w.id}"><span class="stack">${photo(exercise(w.items[0]?.ex), 1)}</span>
   <span class="grow"><b>${esc(w.name)}</b><small>${day(w.start)} · ${plural(setCount(w.items), "set")} · ${length(w)}</small></span></a>`;
@@ -112,14 +127,19 @@ const screens = {
     return `<header class="top"><h1 class="big">Gym Log</h1><a class="round" href="#settings" aria-label="Settings">${icon(ICONS.gear)}</a></header>
     ${needsYou() ? `<a class="warn problem" href="#settings">Your log is not uploading. Open Settings to fix it.</a>` : ""}<ul class="week" aria-label="This week">${week}</ul>
     ${a ? `<a class="btn" href="#workout">Continue ${esc(a.name)}</a>` : `<button class="btn" data-do="start">Start empty workout</button>`}
+    <a class="btn plain" href="#make">Make a workout for me</a>
     <h2>Routines <a href="#routine/new">New</a></h2>
     <div class="routines">${state.routines.map(r => `<article class="routine">
       <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 4).map(i => photo(exercise(i.ex), 1)).join("")}</span>
       <b>${esc(r.name)}</b><small>${plural(r.items.length, "exercise")}</small></button>
       <a class="edit" href="#routine/${r.id}" aria-label="Edit ${esc(r.name)}">Edit</a></article>`).join("") || `<p class="soft">No routines yet. Make one to start faster.</p>`}</div>
+    <h2>Muscles <span class="soft">Last 7 days</span></h2>${muscleMap(lastWeek(), "map")}
     <h2>Body weight</h2>
     <form class="weigh" data-form="weigh"><label class="grow">${bw ? `${show(bw.kg)} kg <small>${day(new Date(bw.id.slice(3) + "T12:00").getTime())}</small>` : `<small>Not logged yet</small>`}</label>
       <input name="kg" inputmode="decimal" placeholder="kg" aria-label="Body weight today in kg" autocomplete="off"><button class="small">Log today</button></form>
+    <h2>Calculators</h2>
+    <a class="row tool" href="#strength"><span class="grow"><b>1-rep max</b><small>Squat, bench press and deadlift</small></span></a>
+    <a class="row tool" href="#calories"><span class="grow"><b>Calories</b><small>${calorieLine()}</small></span></a>
     ${state.workouts.length ? `<h2>Recent <a href="#history">All</a></h2>${byDate(state).slice(0, 3).map(workoutRow).join("")}` : ""}`;
   },
 
@@ -166,6 +186,7 @@ const screens = {
       <div class="facts"><div><small>Time</small><b>${length(w)}</b></div><div><small>Lifted</small><b>${show(Math.round(volume(state, w)))} kg</b></div><div><small>Records</small><b>${best.length}</b></div></div>
       ${w.items.map(i => { const x = exercise(i.ex); return `<section class="done"><a href="#ex/${x.id}">${photo(x)}<b>${esc(x.name)}</b></a>
         <ol>${grouped(i.sets).map(g => `<li>${g.map(s => `<span>${setText(x.kind, s)}${isBest(i.ex, s) ? `<em>Record</em>` : ""}</span>`).join(" → ")}</li>`).join("")}</ol></section>`; }).join("")}
+      ${Object.keys(muscleSets(state, [w])).length ? `<h2>Muscles</h2>${muscleMap([w], "map")}` : ""}
       ${w.note ? `<h2>Note</h2><p class="note">${esc(w.note)}</p>` : ""}
       ${!link && w.updated > state.sentAt ? `<button class="btn plain" data-do="export">Send log to your Mac</button>` : ""}
       <button class="btn plain danger" data-do="delete-workout" data-id="${id}">Delete workout</button>`;
@@ -177,9 +198,9 @@ const screens = {
     return `${top_(esc(a.name), a.editing ? "" : `<span class="time" id="elapsed">${clock(Date.now() - a.start)}</span>`)}
       ${a.items.map((it, n) => {
         const x = exercise(it.ex), past = sessions(state, it.ex, a.start, a.id), last = past[0]?.sets, old = past.flatMap(s => s.sets), f = FIELDS[x.kind];
-        return `<section class="log"><header><a href="#ex/${x.id}">${photo(x, 1)}<span class="grow"><b>${esc(x.name)}</b><small>${last ? "Last: " + setLine(x.kind, last) : "First time"}</small></span></a></header>
+        return `<section class="log"><header><a href="#ex/${x.id}">${photo(x, 1)}<span class="grow"><b>${esc(x.name)}</b><small>${it.goal ? `<b class="goal">Goal: ${goalText(it.goal)}</b>` : ""}${last ? "Last: " + setLine(x.kind, last) : "First time"}</small></span></a></header>
           <div class="sets f${f.length}"><span class="h">Set</span>${f.map(([, l]) => `<span class="h">${l}</span>`).join("")}<span></span>
-          ${it.sets.map((s, i) => { const h = hint(last, it.sets, i), pr = s.done && old.length && beats(x.kind, s, old); const nr = grouped(it.sets.slice(0, i + 1)).length, c = `n ${pr ? "pr" : ""} ${s.drop ? "drop" : ""}`, name = s.drop ? `Set ${nr} drop` : `Set ${nr}`, mark = pr ? "Record" : s.drop ? icon(ICONS.drop) : nr;
+          ${it.sets.map((s, i) => { const h = hint(last, it.sets, i, it.goal), pr = s.done && old.length && beats(x.kind, s, old); const nr = grouped(it.sets.slice(0, i + 1)).length, c = `n ${pr ? "pr" : ""} ${s.drop ? "drop" : ""}`, name = s.drop ? `Set ${nr} drop` : `Set ${nr}`, mark = pr ? "Record" : s.drop ? icon(ICONS.drop) : nr;
             return `${i && x.kind !== "c" ? `<button class="${c}" data-do="toggle-drop" data-n="${n}" data-i="${i}" aria-label="${name}. ${s.drop ? "Make it a separate set" : "Make it a drop of the set above"}">${mark}</button>` : `<span class="${c}">${mark}</span>`}
             ${f.map(([k, l, mode]) => `<input inputmode="${mode}" data-n="${n}" data-i="${i}" data-k="${k}" value="${s[k] ?? ""}" placeholder="${h[k] ?? "–"}" aria-label="${esc(x.name)} ${name.toLowerCase()} ${l}" autocomplete="off" class="${s.done ? "ok" : ""} ${s.drop ? "drop" : ""}">`).join("")}
             <button class="tick ${s.done ? "ok" : ""} ${s.drop ? "drop" : ""}" data-do="tick" data-n="${n}" data-i="${i}" aria-pressed="${!!s.done}" aria-label="${name} done">${icon(ICONS.check)}</button>`; }).join("")}</div>
@@ -203,6 +224,45 @@ const screens = {
       ${r.isNew ? "" : `<button class="btn plain danger" data-do="delete-routine">Delete routine</button>`}`;
   },
 
+  make() {
+    const m = maker, choice = (list, now, act) => `<div class="choices">${list.map(k => `<button data-do="${act}" data-v="${k}" aria-pressed="${[].concat(now).includes(k)}">${k}</button>`).join("")}</div>`;
+    if (m.plan) return `${top_("Your workout", `<button class="textlink" data-do="replan">Change</button>`)}
+      <p class="soft">${m.parts.join(", ")} · ${m.aim}</p>
+      ${m.plan.map((l, n) => { const x = exercise(l.ex); return `<div class="row plan">${photo(x, 1)}<a class="grow" href="#ex/${x.id}"><b>${esc(x.name)}</b><span class="aim">${l.sets} × ${goalText(l.goal)}</span><small>${esc(l.goal.why)}</small></a>
+        <span class="side"><button data-do="swap" data-n="${n}" aria-label="Swap ${esc(x.name)}">Swap</button><button data-do="unplan" data-n="${n}" aria-label="Remove ${esc(x.name)}">Remove</button></span></div>`; }).join("")}
+      <button class="btn" data-do="start-plan" ${m.plan.length ? "" : "disabled"}>Start workout</button>
+      <button class="btn plain" data-do="plan">Try another one</button><button class="btn plain" data-do="keep-plan" ${m.plan.length ? "" : "disabled"}>Save as routine</button>`;
+    return `${top_("Make a workout")}<h2>What do you want to train?</h2>
+      ${figure(x => m.parts.includes(partOf(x)) ? "var(--accent)" : "var(--none)", "Tap to choose", "part")}
+      ${choice(Object.keys(PARTS), m.parts, "part")}
+      <h2>Goal</h2>${choice(Object.keys(AIMS), m.aim, "aim")}<p class="soft gap">${AIMS[m.aim].sets} sets of ${AIMS[m.aim].lo} to ${AIMS[m.aim].hi} reps</p>
+      <h2>Length</h2>${choice(Object.keys(SIZES), m.size, "size")}<p class="soft gap">${Math.max(SIZES[m.size], m.parts.length)} exercises</p>
+      <div class="foot"><button class="btn" data-do="plan" ${m.parts.length ? "" : "disabled"}>${m.parts.length ? "Make workout" : "Choose at least one muscle"}</button></div>`;
+  },
+
+  strength() {
+    const all = Object.keys(LIFTS).map(id => [id, liftMax(state, id)]), total = all.every(([, m]) => m) ? all.reduce((t, [, m]) => t + m.max, 0) : 0;
+    return `${top_("1-rep max")}<p class="soft">The weight you could probably lift once, worked out from your best set of the past 90 days. Sets of 1 to 6 reps give the best estimate.</p>
+      ${total ? `<div class="facts"><div><small>Total of the three</small><b>${show(Math.round(total))} kg</b></div></div>` : ""}
+      ${all.map(([id, m]) => `<section class="lift"><header>${photo(exercise(id), 1)}<span class="grow"><b>${LIFTS[id]}</b><small>${m ? `From ${setText("w", m.set)}, ${m.own ? "filled in by you" : day(m.start).toLowerCase()}` : "Not logged yet. Fill in a set."}</small></span>${m ? `<strong>${show(Math.round(m.max * 2) / 2)} kg</strong>` : ""}</header>
+        ${m ? `<dl>${[3, 5, 8, 10].map(r => `<div><dt>${r} reps</dt><dd>${show(Math.floor(m.max / (1 + r / 30) / 2.5) * 2.5)}</dd></div>`).join("")}</dl>` : ""}
+        <form class="weigh" data-form="lift" data-id="${id}"><input name="kg" inputmode="decimal" placeholder="kg" aria-label="${LIFTS[id]} kg" autocomplete="off"><span>×</span><input name="reps" inputmode="numeric" placeholder="reps" aria-label="${LIFTS[id]} reps" autocomplete="off"><button class="small">Save</button>${m?.own ? `<button type="button" class="textlink" data-do="lift-log" data-id="${id}">Remove</button>` : ""}</form></section>`).join("")}`;
+  },
+
+  calories() {
+    const p = state.profile || {}, kg = latestWeight()?.kg, c = calories(p, kg), age = new Date().getFullYear() - p.born, round = n => show(Math.round(n / 10) * 10);
+    const pick = (name, list, now) => `<div class="choices">${list.map(([v, l]) => `<button data-do="profile" data-k="${name}" data-v="${v}" aria-pressed="${String(now) === String(v)}">${l}</button>`).join("")}</div>`;
+    return `${top_("Calories")}
+      ${c ? `<div class="facts"><div><small>${p.aim && p.aim !== "keep" ? `To ${p.aim} weight` : "To keep your weight"}</small><b class="huge">${round(c.target)} kcal</b></div></div>
+        <div class="facts"><div><small>To stay the same</small><b>${round(c.keep)}</b></div><div><small>At rest</small><b>${round(c.rest)}</b></div><div><small>Protein</small><b>${Math.round(c.protein[0])}–${Math.round(c.protein[1])} g</b></div></div>`
+        : `<p class="soft">${age < 18 ? "This calculation only works for adults. While you're growing you need more, so ask a doctor or dietitian." : !kg ? "Log your body weight on the home screen first, then fill in the rest here." : "Fill this in to see how much you need per day."}</p>`}
+      <h2>Sex</h2>${pick("sex", [["m", "Male"], ["f", "Female"]], p.sex)}
+      <form class="two" data-form="body"><label>Year of birth<input name="born" inputmode="numeric" value="${p.born || ""}" placeholder="2000" autocomplete="off" data-profile></label><label>Height in cm<input name="cm" inputmode="decimal" value="${p.cm || ""}" placeholder="180" autocomplete="off" data-profile></label></form>
+      <h2>Goal</h2>${pick("aim", Object.entries(WEIGHT_AIMS).map(([k, [l]]) => [k, l]), p.aim || "keep")}
+      <h2>A normal week</h2>${pick("daily", DAILY, p.daily || 1.55)}
+      <p class="soft gap">${kg ? `Uses your latest weight, ${show(kg)} kg. ` : ""}This is an estimate and can be 10% off. Follow your weight for a few weeks and adjust.</p>`;
+  },
+
   settings() {
     return `${top_("Settings")}
       <h2>Automatic upload</h2>
@@ -216,6 +276,7 @@ const screens = {
       <label class="btn plain">Choose file<input type="file" accept=".json,.txt,application/json,text/plain" data-import hidden></label>`;
   }
 };
+function calorieLine() { const c = calories(state.profile, latestWeight()?.kg); return c ? `${show(Math.round(c.target / 10) * 10)} kcal a day` : "What you need per day"; }
 const monthOf = w => new Date(w.start).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 const finder = () => `<input class="search" type="search" placeholder="Search" aria-label="Search exercises" value="${esc(query)}" data-search autocomplete="off">
   <div class="chips">${["", ...GROUPS].map(g => `<button data-do="group" data-g="${g}" aria-pressed="${group === g}">${g || "All"}</button>`).join("")}</div>`;
@@ -288,6 +349,25 @@ const put = (list, r) => { r.updated = Date.now(); state[list] = [...state[list]
 const remove = (list, id) => { state[list] = state[list].filter(x => x.id !== id); state.deleted[id] = Date.now(); };
 const actions = {
   back,
+  muscle({ m }, el) { const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : lastWeek())[m] || 0; app.querySelector("[data-map]").textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`; app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m)); },
+  part({ v, m }) { const p = v || partOf(m); maker.parts = maker.parts.includes(p) ? maker.parts.filter(x => x !== p) : [...maker.parts, p]; render(); },
+  aim({ v }) { maker.aim = v; render(); },
+  size({ v }) { maker.size = v; render(); },
+  plan() { maker.plan = makePlan(state, maker.parts, maker.aim, maker.size); render(); scrollTo(0, 0); },
+  replan() { maker.plan = null; render(); scrollTo(0, 0); },
+  swap({ n }) { maker.plan = swapLine(state, maker.plan, +n, maker.aim); render(); },
+  unplan({ n }) { maker.plan = maker.plan.filter((_, i) => i !== +n); render(); },
+  async "start-plan"() {
+    if (state.active) { if (await ask(`${state.active.name} is still open.`, "Continue it")) go("workout"); return; }
+    state.active = { id: newId(), name: maker.parts.slice(0, 3).join(" & "), start: Date.now(), items: maker.plan.map(({ ex, sets, goal: { why, ...goal } }) => ({ ex, goal, sets: Array.from({ length: sets }, () => ({})) })) };
+    maker.plan = null; save(); go("workout", true);
+  },
+  async "keep-plan"() {
+    put("routines", { id: newId(), name: maker.parts.slice(0, 3).join(" & ").slice(0, 30), items: maker.plan.map(({ ex, sets }) => ({ ex, sets })) });
+    save(); await ask("Saved with your routines.", "OK", "Close");
+  },
+  profile({ k, v }) { setProfile({ [k]: k === "daily" ? +v : v }); save(); render(); },
+  "lift-log"({ id }) { const { [id]: _, ...lifts } = state.profile.lifts; setProfile({ lifts }); save(); render(); },
   async start({ id }) {
     if (state.active) {
       if (!await ask(`${state.active.name} is still open.`, "Continue it")) return;
@@ -301,7 +381,7 @@ const actions = {
     const it = state.active.items[n], s = it.sets[i], x = exercise(it.ex);
     if (s.done) delete s.done;
     else {
-      const h = hint(sessions(state, it.ex, state.active.start, state.active.id)[0]?.sets, it.sets, +i);
+      const h = hint(sessions(state, it.ex, state.active.start, state.active.id)[0]?.sets, it.sets, +i, it.goal);
       for (const [k, , , needed] of FIELDS[x.kind]) {
         const input = app.querySelector(`input[data-n="${n}"][data-i="${i}"][data-k="${k}"]`);
         // Something typed that is not a number must not silently become last time's value
@@ -411,6 +491,12 @@ document.addEventListener("input", e => {
   else if ("search" in d) { query = el.value; document.getElementById("list").innerHTML = exerciseList(route()[0] === "pick"); }
 });
 document.addEventListener("change", async e => {
+  if ("profile" in e.target.dataset) {
+    const { name, value } = e.target, n = readNumber(value), ok = name === "born" ? n >= 1900 && n <= new Date().getFullYear() : n >= 100 && n <= 250;
+    e.target.classList.toggle("bad", !!value.trim() && !ok);
+    if (ok || !value.trim()) { setProfile({ [name]: ok ? n : null }); save(); setTimeout(() => { if (!document.activeElement?.matches("input")) render(); }, 50); }
+    return;
+  }
   if (!("import" in e.target.dataset)) return;
   let d = null;
   try { d = JSON.parse(await e.target.files[0].text()); } catch {}
@@ -426,6 +512,13 @@ document.addEventListener("submit", e => {
     const kg = readNumber(v.kg);
     if (!(kg >= 20 && kg <= 400)) { f.kg.classList.add("bad"); f.kg.focus(); return; }
     put("weights", { id: "bw-" + dateKey(Date.now()), kg }); save(); render();
+  }
+  if (f.dataset.form === "body") document.activeElement?.blur();
+  if (f.dataset.form === "lift") {
+    const kg = readNumber(v.kg), reps = readNumber(v.reps), okKg = kg > 0 && kg <= 600, okReps = Number.isInteger(reps) && reps >= 1 && reps <= 20;
+    f.kg.classList.toggle("bad", !okKg); f.reps.classList.toggle("bad", !okReps);
+    if (!okKg || !okReps) { (okKg ? f.reps : f.kg).focus(); return; }
+    setProfile({ lifts: { ...state.profile?.lifts, [f.dataset.id]: { kg, reps } } }); save(); render();
   }
   if (f.dataset.form === "link") {
     const key = v.key.trim(), button = f.querySelector("button");

@@ -66,10 +66,11 @@ const ticked = sets => grouped(sets).flatMap(g => g.filter(s => s.done).map(({ d
 const setLine = (kind, sets) => grouped(sets).map(g => g.map(s => setText(kind, s).replaceAll(" ", "\u00a0")).join(" → ")).join(" · "); // each set stays on one line
 
 // What to suggest in an empty set: last time's same set, else the set above, else last time's final set.
-// For a drop: the same drop last time, else the one from your latest dropset. Never the set above, because a drop is lighter.
-function hint(last, sets, i) {
+// A goal from the workout maker comes first. For a drop: the same drop last time, else the one from your latest dropset. Never the set above, because a drop is lighter.
+function hint(last, sets, i, goal) {
   const old = grouped(last), now = grouped(sets), n = now.findIndex(g => g.includes(sets[i])), d = now[n].indexOf(sets[i]);
   if (d) return old[n]?.[d] || [...now.slice(0, n).reverse(), ...old.slice().reverse()].map(g => g[d]).find(s => s && Object.values(s).some(v => typeof v === "number")) || {};
+  if (goal && (goal.kg || goal.reps || goal.sec)) return goal.kg || !now[n - 1]?.[0].kg ? goal : { ...goal, kg: now[n - 1][0].kg };
   for (let k = n; k >= 0; k--) {
     if (old[k]) return old[k][0];
     if (k && Object.values(now[k - 1][0]).some(v => typeof v === "number")) return now[k - 1][0];
@@ -86,6 +87,7 @@ function merge(a, b) {
     for (const r of [...(a[list] || []), ...(b[list] || [])]) if (!all.has(r.id) || r.updated > all.get(r.id).updated) all.set(r.id, r);
     out[list] = [...all.values()].filter(r => !(out.deleted[r.id] >= r.updated));
   }
+  if ((b.profile?.updated || 0) > (a.profile?.updated || 0)) out.profile = b.profile; // sex, height and so on: the newest wins
   return out;
 }
 const isLog = d => !!d && d.app === "gym-log" && LISTS.every(l => Array.isArray(d[l]) && d[l].every(r => r && typeof r.id === "string" && typeof r.updated === "number"))

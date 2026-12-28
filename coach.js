@@ -1,0 +1,112 @@
+// Muscle map, workout maker, 1-rep max and calories. No screen code here, so it can be tested on its own.
+// The sums for the map, the 1-rep max and calories are also in Sources/Coach.swift: change both.
+const PARTS = { // what you can choose → the muscles in the exercise list
+  Chest: ["chest"], Back: ["lats", "middle back", "lower back", "traps"], Shoulders: ["shoulders"], Biceps: ["biceps"], Triceps: ["triceps"], Forearms: ["forearms"],
+  Core: ["abdominals"], Quads: ["quadriceps"], Hamstrings: ["hamstrings"], Glutes: ["glutes", "abductors", "adductors"], Calves: ["calves"]
+};
+const partOf = muscle => Object.keys(PARTS).find(p => PARTS[p].includes(muscle));
+// Your own exercises only have a group
+const GROUP_MUSCLES = { Chest: ["chest"], Back: ["lats", "middle back"], Shoulders: ["shoulders"], Arms: ["biceps", "triceps"], Legs: ["quadriceps"], Core: ["abdominals"] };
+const findEx = (state, id) => EXERCISES.find(x => x.id === id) || state.custom.find(x => x.id === id);
+
+// Sets per muscle: a full set for what an exercise is for, half a set for what helps. A dropset is one set, cardio doesn't count.
+function muscleSets(state, workouts) {
+  const out = {};
+  for (const w of workouts) for (const i of w.items) {
+    const x = findEx(state, i.ex); if (!x || x.kind === "c") continue;
+    const n = grouped(i.sets).length, main = x.muscles || GROUP_MUSCLES[x.group] || [];
+    for (const m of main) out[m] = (out[m] || 0) + n;
+    for (const m of x.also || []) if (!main.includes(m)) out[m] = (out[m] || 0) + n / 2;
+  }
+  return out;
+}
+// Yellow, orange, red: 0 is the least, 1 the most
+const HEAT = [[253, 240, 143], [240, 150, 74], [222, 79, 74]];
+const heat = f => { const x = Math.max(0, Math.min(1, f)) * 2, i = Math.min(1, Math.floor(x)); return `rgb(${HEAT[i].map((v, k) => Math.round(v + (HEAT[i + 1][k] - v) * (x - i))).join(" ")})`; };
+
+/* ---------- workout maker ---------- */
+const AIMS = { Strength: { lo: 3, hi: 6, sets: 4 }, Muscle: { lo: 8, hi: 12, sets: 3 }, Endurance: { lo: 15, hi: 20, sets: 3 } };
+const SIZES = { Short: 4, Normal: 6, Long: 8 };
+const STAPLES = new Set(["bench-press", "incline-dumbbell-press", "dumbbell-bench-press", "cable-crossover", "pull-up", "lat-pulldown", "barbell-row", "seated-cable-row", "overhead-press", "dumbbell-shoulder-press", "lateral-raise", "face-pull",
+  "barbell-curl", "dumbbell-curl", "hammer-curl", "rope-pushdown", "skull-crusher", "overhead-rope-extension", "squat", "leg-press", "leg-extension", "bulgarian-split-squat", "romanian-deadlift", "lying-leg-curl", "hip-thrust", "standing-calf-raise", "plank", "cable-crunch", "hanging-leg-raise", "wrist-curl"]);
+const compound = x => (x.also || []).length >= 2;
+const stepOf = (x, kg) => kg < 10 ? 1 : x.gear === "dumbbell" ? 2 : 2.5; // the smallest jump that usually exists
+
+// What to aim for, from the last time you did it: one rep more, or a bit more weight once you reach the top of the range
+function target(state, x, aim, now = Date.now()) {
+  const { lo, hi } = AIMS[aim], last = sessions(state, x.id)[0], sets = last && grouped(last.sets).map(g => g[0]);
+  if (x.kind === "t") { const s = sets ? Math.max(...sets.map(s => s.sec)) : 0; return s ? { sec: s + 5, why: `Last time ${s} s` } : { sec: 30, why: "First time" }; }
+  if (!sets) return { reps: lo, why: x.kind === "w" ? `First time: pick a weight you can lift about ${lo + 2} times` : "First time" };
+  const best = sets.reduce((a, b) => beats(x.kind, b, [a]) ? b : a), why = `Last time ${setText(x.kind, best)}`;
+  if (x.kind === "b") return { ...(best.kg && { kg: best.kg }), reps: best.reps + 1, why };
+  const weeks = (now - last.start) / 6048e5, max = oneRepMax(best), inRange = best.reps >= lo && best.reps <= hi;
+  if (inRange && weeks < 6) return best.reps < hi ? { kg: best.kg, reps: best.reps + 1, why } : { kg: best.kg + stepOf(x, best.kg), reps: lo, why };
+  // Other reps than last time, or a long break: work it out from the estimated 1-rep max, and start 10% lighter after a break
+  const reps = Math.round((lo + hi) / 2), raw = max / (1 + reps / 30) * (weeks < 6 ? 1 : .9), step = stepOf(x, raw);
+  return { kg: Math.max(step, Math.floor(raw / step + 1e-9) * step), reps, why: weeks < 6 ? why : why + `, ${Math.round(weeks)} weeks ago` };
+}
+function choices(state, part, not = []) {
+  return [...EXERCISES, ...state.custom].filter(x => x.kind !== "c" && !not.includes(x.id) && (x.muscles || GROUP_MUSCLES[x.group] || []).some(m => PARTS[part].includes(m)));
+}
+function pickOne(state, part, not, first, random) {
+  const recent = new Set(byDate(state).slice(0, 30).flatMap(w => w.items.map(i => i.ex)));
+  const rate = x => (recent.has(x.id) ? 2.5 : 0) + (STAPLES.has(x.id) ? 1.5 : 0) + (compound(x) === first ? 1.5 : 0) + random() * 3;
+  return choices(state, part, not).map(x => [rate(x), x]).sort((a, b) => b[0] - a[0])[0]?.[1];
+}
+const planLine = (state, x, part, aim) => ({ ex: x.id, part, sets: AIMS[aim].sets, goal: target(state, x, aim) });
+function makePlan(state, parts, aim, size, random = Math.random) {
+  const out = [], count = Math.max(SIZES[size], parts.length);
+  for (let round = 0; out.length < count && round < 8; round++) for (const part of parts) {
+    if (out.length >= count) break;
+    const x = pickOne(state, part, out.map(l => l.ex), round === 0, random);
+    if (x) out.push(planLine(state, x, part, aim));
+  }
+  return out.sort((a, b) => compound(findEx(state, b.ex)) - compound(findEx(state, a.ex))); // heavy ones first
+}
+function swapLine(state, plan, n, aim, random = Math.random) {
+  const { ex, part } = plan[n], x = pickOne(state, part, plan.map(l => l.ex), compound(findEx(state, ex)), random);
+  return x ? plan.with(n, planLine(state, x, part, aim)) : plan;
+}
+const goalText = g => g.sec ? `${g.sec} s` : g.kg ? `${g.reps} reps at ${show(g.kg)} kg` : `${g.reps} reps`;
+
+/* ---------- 1-rep max ---------- */
+const LIFTS = { squat: "Squat", "bench-press": "Bench press", deadlift: "Deadlift" };
+// The best set of the past 90 days, or one you filled in yourself
+function liftMax(state, id, now = Date.now()) {
+  const own = state.profile?.lifts?.[id];
+  if (own) return { max: oneRepMax(own), set: own, own: true };
+  const all = sessions(state, id).filter(s => now - s.start < 90 * 864e5).flatMap(s => s.sets.map(set => ({ max: oneRepMax(set), set, start: s.start }))).filter(s => s.max > 0);
+  return all.length ? all.reduce((a, b) => b.max > a.max ? b : a) : null;
+}
+
+/* ---------- calories ---------- */
+const DAILY = [[1.2, "Mostly sitting, no sport"], [1.375, "Sport 1 to 3 times a week"], [1.55, "Sport 3 to 5 times a week"], [1.725, "Sport 6 to 7 times a week"]];
+const WEIGHT_AIMS = { lose: ["Lose", .85], keep: ["Keep", 1], gain: ["Gain", 1.1] };
+// Mifflin-St Jeor. The target never goes below what your body needs at rest.
+function calories(p, kg, now = Date.now()) {
+  const age = new Date(now).getFullYear() - p?.born;
+  if (!(kg > 0) || !(p?.cm > 0) || !(age >= 18) || !p.sex) return null;
+  const rest = 10 * kg + 6.25 * p.cm - 5 * age + (p.sex === "m" ? 5 : -161), keep = rest * (p.daily || 1.55);
+  return { rest, keep, target: Math.max(rest, keep * WEIGHT_AIMS[p.aim || "keep"][1]), protein: [1.6 * kg, 2.2 * kg] };
+}
+
+/* ---------- weight from Apple Health ---------- */
+// Lines like WEIGHT|2026-12-28T07:30:00+01:00|77,4 (the last one of a day counts). What you typed yourself or deleted stays as it is.
+function addHealth(state, text) {
+  const days = new Map();
+  for (const line of text.split(/[\r\n]+/)) {
+    const [kind, when, value] = line.split("|").map(s => s.trim());
+    const kg = readNumber((value || "").replace(/\s*kg$/i, "")), t = Date.parse(when), key = /^\d{4}-\d\d-\d\d/.exec(when)?.[0];
+    if (kind?.toUpperCase() !== "WEIGHT" || !key || !(kg > 20 && kg < 400) || Number.isNaN(t)) continue;
+    if (!(days.get(key)?.t > t)) days.set(key, { t, kg: Math.round(kg * 10) / 10 });
+  }
+  let weights = state.weights;
+  for (const [key, { t, kg }] of days) {
+    const id = "bw-" + key, old = weights.find(w => w.id === id);
+    if (old ? old.src !== "health" || old.kg === kg : state.deleted[id] >= t) continue;
+    weights = [...weights.filter(w => w.id !== id), { id, kg, src: "health", updated: old ? Math.max(t, old.updated + 1) : t }];
+  }
+  return weights === state.weights ? state : { ...state, weights };
+}
+
+if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, addHealth, findEx });

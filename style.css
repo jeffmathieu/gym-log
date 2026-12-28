@@ -3,10 +3,12 @@
   --bg: #ffffff; --ink: #14181f; --soft: #5b6470; --line: #e1e5ea; --fill: #f1f4f7;
   --accent: #1f4fd1; --on-accent: #ffffff; --wash: #e6edfd; --danger: #b3261e;
   --tile: #eef2f7; --d0: #c3ccd8; --d1: #2b3648; --d2: #2f6bff; --d3: #5b6779; --d4: #8d99aa;
+  --skin: #ffffff; --none: #d9dee6; --edge: #3d4458;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #111418; --ink: #f2f5f8; --soft: #a1abb7; --line: #2b323a; --fill: #1d2229; --accent: #86a8ff; --on-accent: #0d1530; --wash: #1f2c4d; --danger: #ff9a90;
-    --tile: #232a33; --d0: #46515f; --d1: #dfe6ef; --d2: #4f86ff; --d3: #8a97a8; --d4: #8893a1; }
+    --tile: #232a33; --d0: #46515f; --d1: #dfe6ef; --d2: #4f86ff; --d3: #8a97a8; --d4: #8893a1;
+    --skin: #2a323c; --none: #46515f; --edge: #0d1013; }
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -159,3 +161,19 @@ main.workout { padding-bottom: calc(env(safe-area-inset-bottom) + 130px); }
 dialog { margin: auto auto calc(env(safe-area-inset-bottom) + 12px); width: calc(100% - 24px); max-width: 420px; border: 0; border-radius: 24px; padding: 22px 18px 18px; background: var(--bg); color: var(--ink); }
 dialog h2 { margin: 0 0 8px; display: block; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
+
+/* muscle map, workout maker and calculators */
+.body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 380px; margin: 6px auto 10px; }
+.body svg.x, .body > svg:not(.line, .photo) { width: 100%; height: auto; fill: var(--skin); stroke: var(--edge); stroke-width: 1.2; }
+.body .m { cursor: pointer; } .body .m.on { stroke: var(--ink); stroke-width: 3; }
+.legend { display: flex; justify-content: center; align-items: center; gap: 10px; color: var(--soft); font-size: 14px; font-weight: 600; }
+.legend i { width: 84px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, rgb(253 240 143), rgb(240 150 74), rgb(222 79 74)); }
+.center { text-align: center; } h2 .soft { font-weight: 400; margin: 0; } .gap { margin-top: 10px; }
+.goal { display: block; color: var(--accent); } .aim { display: block; font-weight: 600; color: var(--accent); }
+main.make { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
+.lift { padding: 16px 0; border-bottom: 1px solid var(--line); } .lift header { display: flex; gap: 14px; align-items: center; }
+.lift .photo { width: 72px; height: 50px; border-radius: 10px; flex: none; } .lift header b, .lift header small { display: block; } .lift strong { font-size: 24px; white-space: nowrap; }
+.lift dl { display: grid; grid-template-columns: repeat(4, 1fr); margin: 12px 0; text-align: center; background: var(--fill); border-radius: 14px; padding: 10px 0; }
+.lift dt { font-size: 13px; color: var(--soft); } .lift dd { margin: 0; font-weight: 650; }
+.huge { font-size: 34px !important; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; } .two label { font-weight: 600; } .two input { width: 100%; height: 52px; padding: 0 14px; margin-top: 6px; background: var(--fill); }
