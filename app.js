@@ -41,7 +41,6 @@ async function sync(always) {
   if (!error && unsent()) { clearTimeout(syncSoon); syncSoon = setTimeout(sync, 1500); }
 }
 const uploadText = () => link.error ? PROBLEMS[link.error] : !link.at || unsent() ? "Uploading…" : `Up to date. Last upload: ${day(link.at).toLowerCase()}, ${new Date(link.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-const setLine = (kind, sets) => sets.map(s => setText(kind, s).replaceAll(" ", "\u00a0")).join(" · "); // each set stays on one line
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const allExercises = () => [...EXERCISES, ...state.custom];
 const exercise = id => allExercises().find(x => x.id === id) || { id, name: "Deleted exercise", group: "", kind: "w", custom: true };
@@ -85,7 +84,7 @@ function move() {
   moving = requestAnimationFrame(step);
 }
 const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const ICONS = { home: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", exercises: "M4 5h7v6H4zM4 14h7v6H4zM15 7h6M15 11h4M15 16h6M15 20h4", history: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", back: "M15 5l-7 7 7 7", check: "M5 12.5l4.5 4.5L19 7.5", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0" };
+const ICONS = { home: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", exercises: "M4 5h7v6H4zM4 14h7v6H4zM15 7h6M15 11h4M15 16h6M15 20h4", history: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", back: "M15 5l-7 7 7 7", drop: "M7 5v9h10M13 10l4 4-4 4", check: "M5 12.5l4.5 4.5L19 7.5", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0" };
 const top_ = (title, right = "") => `<header class="top"><button class="round" data-do="back" aria-label="Back">${icon(ICONS.back)}</button><h1>${title}</h1>${right}</header>`;
 
 function ask(title, yes, no = "Cancel") {
@@ -99,7 +98,7 @@ function ask(title, yes, no = "Cancel") {
 
 /* ---------- screens ---------- */
 const workoutRow = w => `<a class="row" href="#w/${w.id}"><span class="stack">${photo(exercise(w.items[0]?.ex), 1)}</span>
-  <span class="grow"><b>${esc(w.name)}</b><small>${day(w.start)} · ${plural(w.items.reduce((n, i) => n + i.sets.length, 0), "set")} · ${length(w)}</small></span></a>`;
+  <span class="grow"><b>${esc(w.name)}</b><small>${day(w.start)} · ${plural(setCount(w.items), "set")} · ${length(w)}</small></span></a>`;
 
 const screens = {
   home() {
@@ -166,7 +165,7 @@ const screens = {
       <p class="soft">${day(w.start)}, ${new Date(w.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</p>
       <div class="facts"><div><small>Time</small><b>${length(w)}</b></div><div><small>Lifted</small><b>${show(Math.round(volume(state, w)))} kg</b></div><div><small>Records</small><b>${best.length}</b></div></div>
       ${w.items.map(i => { const x = exercise(i.ex); return `<section class="done"><a href="#ex/${x.id}">${photo(x)}<b>${esc(x.name)}</b></a>
-        <ol>${i.sets.map(s => `<li>${setText(x.kind, s)}${isBest(i.ex, s) ? `<em>Record</em>` : ""}</li>`).join("")}</ol></section>`; }).join("")}
+        <ol>${grouped(i.sets).map(g => `<li>${g.map(s => `<span>${setText(x.kind, s)}${isBest(i.ex, s) ? `<em>Record</em>` : ""}</span>`).join(" → ")}</li>`).join("")}</ol></section>`; }).join("")}
       ${w.note ? `<h2>Note</h2><p class="note">${esc(w.note)}</p>` : ""}
       ${!link && w.updated > state.sentAt ? `<button class="btn plain" data-do="export">Send log to your Mac</button>` : ""}
       <button class="btn plain danger" data-do="delete-workout" data-id="${id}">Delete workout</button>`;
@@ -180,10 +179,11 @@ const screens = {
         const x = exercise(it.ex), past = sessions(state, it.ex, a.start, a.id), last = past[0]?.sets, old = past.flatMap(s => s.sets), f = FIELDS[x.kind];
         return `<section class="log"><header><a href="#ex/${x.id}">${photo(x, 1)}<span class="grow"><b>${esc(x.name)}</b><small>${last ? "Last: " + setLine(x.kind, last) : "First time"}</small></span></a></header>
           <div class="sets f${f.length}"><span class="h">Set</span>${f.map(([, l]) => `<span class="h">${l}</span>`).join("")}<span></span>
-          ${it.sets.map((s, i) => { const h = hint(last, it.sets, i), pr = s.done && old.length && beats(x.kind, s, old); return `<span class="n ${pr ? "pr" : ""}">${pr ? "Record" : i + 1}</span>
-            ${f.map(([k, l, mode]) => `<input inputmode="${mode}" data-n="${n}" data-i="${i}" data-k="${k}" value="${s[k] ?? ""}" placeholder="${h[k] ?? "–"}" aria-label="${esc(x.name)} set ${i + 1} ${l}" autocomplete="off" class="${s.done ? "ok" : ""}">`).join("")}
-            <button class="tick ${s.done ? "ok" : ""}" data-do="tick" data-n="${n}" data-i="${i}" aria-pressed="${!!s.done}" aria-label="Set ${i + 1} done">${icon(ICONS.check)}</button>`; }).join("")}</div>
-          <footer><button data-do="add-set" data-n="${n}">Add set</button>${it.sets.length > 1 ? `<button data-do="drop-set" data-n="${n}">Remove set</button>` : ""}<button class="end" data-do="drop-item" data-n="${n}">Remove exercise</button></footer></section>`;
+          ${it.sets.map((s, i) => { const h = hint(last, it.sets, i), pr = s.done && old.length && beats(x.kind, s, old); const nr = grouped(it.sets.slice(0, i + 1)).length, c = `n ${pr ? "pr" : ""} ${s.drop ? "drop" : ""}`, name = s.drop ? `Set ${nr} drop` : `Set ${nr}`, mark = pr ? "Record" : s.drop ? icon(ICONS.drop) : nr;
+            return `${i && x.kind !== "c" ? `<button class="${c}" data-do="toggle-drop" data-n="${n}" data-i="${i}" aria-label="${name}. ${s.drop ? "Make it a separate set" : "Make it a drop of the set above"}">${mark}</button>` : `<span class="${c}">${mark}</span>`}
+            ${f.map(([k, l, mode]) => `<input inputmode="${mode}" data-n="${n}" data-i="${i}" data-k="${k}" value="${s[k] ?? ""}" placeholder="${h[k] ?? "–"}" aria-label="${esc(x.name)} ${name.toLowerCase()} ${l}" autocomplete="off" class="${s.done ? "ok" : ""} ${s.drop ? "drop" : ""}">`).join("")}
+            <button class="tick ${s.done ? "ok" : ""} ${s.drop ? "drop" : ""}" data-do="tick" data-n="${n}" data-i="${i}" aria-pressed="${!!s.done}" aria-label="${name} done">${icon(ICONS.check)}</button>`; }).join("")}</div>
+          <footer><button data-do="add-set" data-n="${n}" aria-label="Add set">+ Set</button>${x.kind !== "c" && it.sets.length ? `<button data-do="add-drop" data-n="${n}" aria-label="Add drop">+ Drop</button>` : ""}${it.sets.length > 1 ? `<button data-do="drop-set" data-n="${n}" aria-label="Remove last ${it.sets.at(-1).drop ? "drop" : "set"}">− ${it.sets.at(-1).drop ? "Drop" : "Set"}</button>` : ""}<button class="end" data-do="drop-item" data-n="${n}">Remove exercise</button></footer></section>`;
       }).join("") || `<p class="soft empty">Add your first exercise.</p>`}
       <a class="btn plain" href="#pick/workout">Add exercise</a>
       <textarea data-note placeholder="Note" aria-label="Note" rows="2">${esc(a.note || "")}</textarea>
@@ -310,7 +310,9 @@ const actions = {
         if (needed && (s[k] == null || (k !== "kg" && !(s[k] > 0)))) { save(); render(); app.querySelector(`input[data-n="${n}"][data-i="${i}"][data-k="${k}"]`).focus(); return; }
       }
       s.done = true;
-      if (state.rest && !state.active.editing && x.kind !== "c") {
+      const next = it.sets[+i + 1]; // no rest before a drop that is already waiting
+      if (next?.drop && !next.done) rest = null;
+      else if (state.rest && !state.active.editing && x.kind !== "c") {
         rest = { until: Date.now() + state.rest * 1000, total: state.rest * 1000 };
         try { sound ||= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch {}
       }
@@ -318,9 +320,16 @@ const actions = {
     save(); render();
   },
   "add-set"({ n }) { state.active.items[n].sets.push({}); save(); render(); },
+  // Behind the set you just did, and the rest timer stops, because a drop follows right away
+  "add-drop"({ n }) {
+    const sets = state.active.items[n].sets, groups = grouped(sets), g = groups.findLast(g => g.some(s => s.done)) || groups.at(-1), i = sets.indexOf(g.at(-1)) + 1;
+    sets.splice(i, 0, { drop: true }); rest = null; save(); render();
+    if (!Object.keys(hint(sessions(state, state.active.items[n].ex, state.active.start, state.active.id)[0]?.sets, sets, i)).length) app.querySelector(`input[data-n="${n}"][data-i="${i}"]`).focus();
+  },
+  "toggle-drop"({ n, i }) { const s = state.active.items[n].sets[i]; if (s.drop) delete s.drop; else s.drop = true; save(); render(); },
   async "drop-set"({ n }) {
     const sets = state.active.items[n].sets;
-    if (sets.at(-1).done && !await ask("Remove the last set? It is already ticked.", "Remove set")) return;
+    if (sets.at(-1).done && !await ask("Remove the last one? It is already ticked.", "Remove")) return;
     sets.pop(); save(); render();
   },
   async "drop-item"({ n }) {
@@ -329,9 +338,9 @@ const actions = {
     state.active.items.splice(n, 1); save(); render();
   },
   async finish() {
-    const a = state.active, items = a.items.map(i => ({ ex: i.ex, sets: i.sets.filter(s => s.done).map(({ done, ...s }) => s) })).filter(i => i.sets.length);
+    const a = state.active, items = a.items.map(i => ({ ex: i.ex, sets: ticked(i.sets) })).filter(i => i.sets.length);
     if (!items.length) { await ask("Tick at least one set first.", "OK", "Close"); return; }
-    const open = a.items.flatMap(i => i.sets).filter(s => !s.done && Object.keys(s).length).length;
+    const open = a.items.flatMap(i => i.sets).filter(s => !s.done && Object.values(s).some(v => typeof v === "number")).length;
     if (open && !await ask(`${plural(open, "filled-in set")} not ticked. Finish without ${open === 1 ? "it" : "them"}?`, "Finish anyway", "Go back")) return;
     put("workouts", { id: a.id, name: a.name, start: a.start, end: a.end || Date.now(), items, ...(a.note?.trim() && { note: a.note.trim() }) });
     state.active = null; rest = null; save(); go("w/" + a.id, true);
@@ -351,7 +360,7 @@ const actions = {
   pick({ id }) { picked = picked.includes(id) ? picked.filter(p => p !== id) : [...picked, id]; render(); },
   "add-picked"() {
     const to = route()[1];
-    if (to === "workout" && state.active) { state.active.items.push(...picked.map(ex => ({ ex, sets: Array.from({ length: sessions(state, ex)[0]?.sets.length || (kindOf(state, ex) === "c" ? 1 : 3) }, () => ({})) }))); save(); }
+    if (to === "workout" && state.active) { state.active.items.push(...picked.map(ex => ({ ex, sets: Array.from({ length: grouped(sessions(state, ex)[0]?.sets).length || (kindOf(state, ex) === "c" ? 1 : 3) }, () => ({})) }))); save(); }
     if (to === "routine" && draft) draft.items.push(...picked.map(ex => ({ ex, sets: kindOf(state, ex) === "c" ? 1 : 3 })));
     picked = []; back();
   },

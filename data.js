@@ -58,10 +58,23 @@ function records(state, w) {
   return out;
 }
 
-// What to suggest in an empty set: last time's same set, else the set above, else last time's final set
+// A dropset is a set followed by sets with drop: true. It counts as one set.
+const grouped = sets => { const out = []; for (const s of sets || []) s.drop && out.length ? out.at(-1).push(s) : out.push([s]); return out; };
+const setCount = items => items.reduce((n, i) => n + grouped(i.sets).length, 0);
+// Only the ticked sets. If the first one of a dropset wasn't ticked, the next one takes its place.
+const ticked = sets => grouped(sets).flatMap(g => g.filter(s => s.done).map(({ done, drop, ...s }, i) => i ? { ...s, drop: true } : s));
+const setLine = (kind, sets) => grouped(sets).map(g => g.map(s => setText(kind, s).replaceAll(" ", "\u00a0")).join(" → ")).join(" · "); // each set stays on one line
+
+// What to suggest in an empty set: last time's same set, else the set above, else last time's final set.
+// For a drop: the same drop last time, else the one from your latest dropset. Never the set above, because a drop is lighter.
 function hint(last, sets, i) {
-  const above = i > 0 ? sets[i - 1] : null;
-  return last?.[i] || (above && Object.values(above).some(v => typeof v === "number") ? above : null) || (i > 0 ? hint(last, sets, i - 1) : null) || {};
+  const old = grouped(last), now = grouped(sets), n = now.findIndex(g => g.includes(sets[i])), d = now[n].indexOf(sets[i]);
+  if (d) return old[n]?.[d] || [...now.slice(0, n).reverse(), ...old.slice().reverse()].map(g => g[d]).find(s => s && Object.values(s).some(v => typeof v === "number")) || {};
+  for (let k = n; k >= 0; k--) {
+    if (old[k]) return old[k][0];
+    if (k && Object.values(now[k - 1][0]).some(v => typeof v === "number")) return now[k - 1][0];
+  }
+  return {};
 }
 
 // Keeps the newest version of every record from both sides, and remembers what was deleted
@@ -80,4 +93,4 @@ const isLog = d => !!d && d.app === "gym-log" && LISTS.every(l => Array.isArray(
   && d.routines.every(r => Array.isArray(r.items));
 const exportText = state => { const { active, sentAt, ...rest } = state; return JSON.stringify({ ...rest, exportedAt: Date.now() }); };
 
-if (typeof module !== "undefined") module.exports = { freshState, readNumber, setText, oneRepMax, beats, sessions, volume, records, hint, merge, isLog, exportText };
+if (typeof module !== "undefined") module.exports = { freshState, readNumber, setText, oneRepMax, beats, sessions, volume, records, hint, grouped, setCount, ticked, setLine, merge, isLog, exportText };
