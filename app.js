@@ -96,6 +96,18 @@ function ask(title, yes, no = "Cancel") {
   });
 }
 
+// A small menu. Gives back the chosen value, or "" when closed.
+function choose(title, options) {
+  const box = document.createElement("dialog"); box.setAttribute("aria-label", title);
+  box.innerHTML = `<h2>${esc(title)}</h2>${options.filter(Boolean).map(([v, l, c = ""]) => `<button class="btn plain ${c}" value="${v}">${esc(l)}</button>`).join("")}<button class="btn plain quiet" value="">Close</button>`;
+  document.body.append(box);
+  return new Promise(done => {
+    box.onclick = e => { const b = e.target.closest("button"); if (b || e.target === box) box.close(b?.value || ""); };
+    box.oncancel = () => { box.returnValue = ""; };
+    box.onclose = () => { box.remove(); done(box.returnValue); }; box.showModal();
+  });
+}
+
 // The front and back figure. color gives each muscle its fill; act makes the muscles buttons.
 const bodyShapes = v => BODY[v].map(([m, x, y, ...c]) => [m, `M${x} ${y}C${c.join(" ")}Z`]);
 const figure = (color, label, act) => `<div class="body">${["front", "back"].map(v => `<svg viewBox="-104 -2 208 452" role="img" aria-label="${v === "front" ? "Front" : "Back"}. ${label}">${bodyShapes(v).map(([m, d]) =>
@@ -110,7 +122,7 @@ const SPANS = { 7: "Week", 30: "Month", 90: "3 months", 0: "All" }; // days, 0 i
 let span = 7;
 try { const s = localStorage.getItem("gym-log-map"); if (s in SPANS) span = +s; } catch {}
 let mapMode = "Volume";
-try { if (localStorage.getItem("gym-log-mode") === "Strength") mapMode = "Strength"; } catch {}
+try { const m = localStorage.getItem("gym-log-mode"); if (["Strength", "Goal"].includes(m)) mapMode = m; } catch {}
 const badge = t => `<svg class="badge" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l8.5 3.2v6.4c0 5.3-3.6 9.3-8.5 11.4-4.9-2.1-8.5-6.1-8.5-11.4V4.7z" fill="${TIERS[t][1]}"/><path d="M12 6.2l1.8 3.7 4 .5-3 2.8.8 4-3.6-2-3.6 2 .8-4-3-2.8 4-.5z" fill="#fff" fill-opacity=".85"/></svg>`;
 const rankFrom = r => `${exercise(r.ex).name}, ${setText(exercise(r.ex).kind, r.set).replaceAll(" ", "\u00a0")}`;
 function strengthMap() {
@@ -121,9 +133,17 @@ function strengthMap() {
     <p class="legend tiers" aria-hidden="true">${TIERS.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</p>
     <p class="soft center" data-map role="status">${list.length ? "Tap a muscle to see its tier" : "Log some sets to get your first tiers"}</p><a class="btn plain" href="#ranks">See all tiers</a>`;
 }
-const musclesBlock = () => `<h2>Muscles <span class="soft">${mapMode === "Strength" ? "Past half year" : span ? `Last ${span} days` : "All workouts"}</span></h2>
-  <div class="choices spans two-up">${["Volume", "Strength"].map(m => `<button data-do="map-mode" data-v="${m}" aria-pressed="${mapMode === m}">${m}</button>`).join("")}</div>
-  ${mapMode === "Strength" ? strengthMap() : `${muscleMap(mapWorkouts(), "map")}<div class="choices spans gap">${[7, 30, 90, 0].map(d => `<button data-do="span" data-v="${d}" aria-pressed="${span === d}">${SPANS[d]}</button>`).join("")}</div>`}`;
+const goalRows = list => list.map(g => `<div class="goalrow"><span>${g.part}</span><i class="bar"><i style="width:${Math.min(100, g.done / g.goal * 100)}%;background:${g.left ? "var(--accent)" : "var(--good)"}"></i></i><b>${show(g.done)} / ${g.goal}</b></div>`).join("");
+function goalMap() {
+  const list = weekGoals(state), by = Object.fromEntries(list.map(g => [g.part, g])), left = list.filter(g => g.left);
+  if (!list.length) return `<p class="soft gap">Choose how many sets you want to do per muscle each week. The map then shows what is left.</p><a class="btn plain" href="#goals">Set weekly goals</a>`;
+  return `${figure(m => { const g = by[partOf(m)]; return !g ? "var(--skin)" : !g.left ? "var(--good)" : `color-mix(in srgb, var(--good) ${Math.round(g.done / g.goal * 65)}%, var(--none))`; }, list.map(g => `${g.part} ${show(g.done)} of ${g.goal} sets`).join(", "), "muscle")}
+    <p class="soft center" data-map role="status">${left.length ? `${plural(left.length, "muscle")} to go this week` : "All goals reached this week!"}</p>${goalRows(list)}
+    ${left.length ? `<button class="btn plain" data-do="make-rest">Make a workout for what's left</button>` : ""}<a class="btn plain" href="#goals">Change goals</a>`;
+}
+const musclesBlock = () => `<h2>Muscles <span class="soft">${mapMode === "Strength" ? "Past half year" : mapMode === "Goal" ? "This week" : span ? `Last ${span} days` : "All workouts"}</span></h2>
+  <div class="choices spans three-up">${["Volume", "Goal", "Strength"].map(m => `<button data-do="map-mode" data-v="${m}" aria-pressed="${mapMode === m}">${m}</button>`).join("")}</div>
+  ${mapMode === "Strength" ? strengthMap() : mapMode === "Goal" ? goalMap() : `${muscleMap(mapWorkouts(), "map")}<div class="choices spans gap">${[7, 30, 90, 0].map(d => `<button data-do="span" data-v="${d}" aria-pressed="${span === d}">${SPANS[d]}</button>`).join("")}</div>`}`;
 const mapWorkouts = () => state.workouts.filter(w => !span || w.start > Date.now() - span * DAY);
 const latestWeight = () => state.weights.slice().sort((a, b) => b.id < a.id ? -1 : 1)[0];
 const setProfile = p => { state.profile = { ...state.profile, ...p, updated: Date.now() }; };
@@ -146,6 +166,7 @@ const screens = {
     ${needsYou() ? `<a class="warn problem" href="#settings">Your log is not uploading. Open Settings to fix it.</a>` : ""}<ul class="week" aria-label="This week">${week}</ul>
     ${a ? `<a class="btn" href="#workout">Continue ${esc(a.name)}</a>` : `<button class="btn" data-do="start">Start empty workout</button>`}
     <a class="btn plain" href="#make">Make a workout for me</a>
+    ${photoCard()}${recapCard()}
     <h2>Routines <a href="#routine/new">New</a></h2>
     <div class="routines">${state.routines.map(r => `<article class="routine">
       <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 4).map(i => photo(exercise(i.ex), 1)).join("")}</span>
@@ -155,9 +176,12 @@ const screens = {
     <h2>Body weight</h2>
     <form class="weigh" data-form="weigh"><label class="grow">${bw ? `${show(bw.kg)} kg <small>${day(new Date(bw.id.slice(3) + "T12:00").getTime())}</small>` : `<small>Not logged yet</small>`}</label>
       <input name="kg" inputmode="decimal" placeholder="kg" aria-label="Body weight today in kg" autocomplete="off"><button class="small">Log today</button></form>
-    <h2>Calculators</h2>
+    <h2>More</h2>
     <a class="row tool" href="#strength"><span class="grow"><b>1-rep max</b><small>Squat, bench press and deadlift</small></span></a>
     <a class="row tool" href="#calories"><span class="grow"><b>Calories</b><small>${calorieLine()}</small></span></a>
+    <a class="row tool" href="#plates"><span class="grow"><b>Plates</b><small>Which plates go on the bar</small></span></a>
+    <a class="row tool" href="#recap"><span class="grow"><b>Month recap</b><small>Your month in numbers, to share</small></span></a>
+    <a class="row tool" href="#photos"><span class="grow"><b>Progress photos</b><small>Only on this phone</small></span></a>
     ${state.workouts.length ? `<h2>Recent <a href="#history">All</a></h2>${byDate(state).slice(0, 3).map(workoutRow).join("")}` : ""}`;
   },
 
@@ -202,8 +226,8 @@ const screens = {
     return `${top_(esc(w.name), `<button class="textlink" data-do="edit-workout" data-id="${id}">Edit</button>`)}
       <p class="soft">${day(w.start)}, ${new Date(w.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</p>
       <div class="facts"><div><small>Time</small><b>${length(w)}</b></div><div><small>Lifted</small><b>${show(Math.round(volume(state, w)))} kg</b></div><div><small>Records</small><b>${best.length}</b></div></div>
-      ${w.items.map(i => { const x = exercise(i.ex); return `<section class="done"><a href="#ex/${x.id}">${photo(x)}<b>${esc(x.name)}</b></a>
-        <ol>${grouped(i.sets).map(g => `<li>${g.map(s => `<span>${setText(x.kind, s)}${isBest(i.ex, s) ? `<em>Record</em>` : ""}</span>`).join(" → ")}</li>`).join("")}</ol></section>`; }).join("")}
+      ${w.items.map((i, n) => { const x = exercise(i.ex), tip = sessions(state, i.ex)[0]?.id === w.id && advice(state, x); return `<section class="done ${i.with ? "with" : ""}">${w.items[n + 1]?.with && !i.with ? `<p class="super">Superset</p>` : ""}<a href="#ex/${x.id}">${photo(x)}<b>${esc(x.name)}</b></a>
+        <ol>${grouped(i.sets).map(g => `<li ${g[0].warm ? `class="warmup" value="0"` : ""}>${g[0].warm ? "Warm-up " : ""}${g.map(s => `<span>${setText(x.kind, s)}${isBest(i.ex, s) ? `<em>Record</em>` : ""}</span>`).join(" → ")}</li>`).join("")}</ol>${tip ? `<p class="next">Next time: <b>${setText(x.kind, tip.goal)}</b>, ${tip.why}</p>` : ""}</section>`; }).join("")}
       ${Object.keys(muscleSets(state, [w])).length ? `<h2>Muscles</h2>${muscleMap([w], "map")}` : ""}
       ${w.note ? `<h2>Note</h2><p class="note">${esc(w.note)}</p>` : ""}
       ${!link && w.updated > state.sentAt ? `<button class="btn plain" data-do="export">Send log to your Mac</button>` : ""}
@@ -214,16 +238,18 @@ const screens = {
     const a = state.active;
     if (!a) return `${top_("Workout")}<p class="soft empty">No workout is running.</p>`;
     return `${top_(esc(a.name), a.editing ? "" : `<span class="time" id="elapsed">${clock(Date.now() - a.start)}</span>`)}
-      ${a.items.map((it, n) => {
+      ${(groups => a.items.map((it, n) => {
         const x = exercise(it.ex), past = sessions(state, it.ex, a.start, a.id), last = past[0]?.sets, old = past.flatMap(s => s.sets), f = FIELDS[x.kind];
-        return `<section class="log"><header><a href="#ex/${x.id}">${photo(x, 1)}<span class="grow"><b>${esc(x.name)}</b><small>${it.goal ? `<b class="goal">Goal: ${goalText(it.goal)}</b>` : ""}${last ? "Last: " + setLine(x.kind, last) : "First time"}</small></span></a></header>
+        const group = groups.find(g => g.includes(n)), tip = !it.goal && !a.editing && advice(state, x, a.start, a.id);
+        return `<section class="log ${it.with ? "with" : ""}" data-item="${n}">${group.length > 1 && !it.with ? `<p class="super">Superset: take turns, then rest</p>` : ""}<header><a href="#ex/${x.id}">${photo(x, 1)}<span class="grow"><b>${esc(x.name)}</b><small>${it.goal ? `<b class="goal">Goal: ${goalText(it.goal)}</b>` : tip ? `<b class="goal">${tip.stuck ? "Stuck? Go lighter: " : "Try "}${setText(x.kind, tip.goal).replaceAll(" ", "\u00a0")}</b>` : ""}${last ? "Last: " + setLine(x.kind, last) : "First time"}</small></span></a></header>
           <div class="sets f${f.length}"><span class="h">Set</span>${f.map(([, l]) => `<span class="h">${l}</span>`).join("")}<span></span>
-          ${it.sets.map((s, i) => { const h = hint(last, it.sets, i, it.goal), pr = s.done && old.length && beats(x.kind, s, old); const nr = grouped(it.sets.slice(0, i + 1)).length, c = `n ${pr ? "pr" : ""} ${s.drop ? "drop" : ""}`, name = s.drop ? `Set ${nr} drop` : `Set ${nr}`, mark = pr ? "Record" : s.drop ? icon(ICONS.drop) : nr;
-            return `${i && x.kind !== "c" ? `<button class="${c}" data-do="toggle-drop" data-n="${n}" data-i="${i}" aria-label="${name}. ${s.drop ? "Make it a separate set" : "Make it a drop of the set above"}">${mark}</button>` : `<span class="${c}">${mark}</span>`}
+          ${it.sets.map((s, i) => { const h = hint(past[0]?.all, it.sets, i, it.goal), pr = s.done && !s.warm && old.length && beats(x.kind, s, old), nr = grouped(working(it.sets.slice(0, i + 1))).length;
+            const name = s.warm ? "Warm-up" : `Set ${nr}${s.drop ? " drop" : ""}`, mark = pr ? "Record" : s.warm ? "W" : s.drop ? icon(ICONS.drop) : nr, c = `n ${pr ? "pr" : ""} ${s.drop ? "drop" : ""}`;
+            return `${x.kind !== "c" ? `<button class="${c}" data-do="set-kind" data-n="${n}" data-i="${i}" aria-label="${name}. Change">${mark}</button>` : `<span class="${c}">${mark}</span>`}
             ${f.map(([k, l, mode]) => `<input inputmode="${mode}" data-n="${n}" data-i="${i}" data-k="${k}" value="${s[k] ?? ""}" placeholder="${h[k] ?? "–"}" aria-label="${esc(x.name)} ${name.toLowerCase()} ${l}" autocomplete="off" class="${s.done ? "ok" : ""} ${s.drop ? "drop" : ""}">`).join("")}
             <button class="tick ${s.done ? "ok" : ""} ${s.drop ? "drop" : ""}" data-do="tick" data-n="${n}" data-i="${i}" aria-pressed="${!!s.done}" aria-label="${name} done">${icon(ICONS.check)}</button>`; }).join("")}</div>
-          <footer><button data-do="add-set" data-n="${n}" aria-label="Add set">+ Set</button>${x.kind !== "c" && it.sets.length ? `<button data-do="add-drop" data-n="${n}" aria-label="Add drop">+ Drop</button>` : ""}${it.sets.length > 1 ? `<button data-do="drop-set" data-n="${n}" aria-label="Remove last ${it.sets.at(-1).drop ? "drop" : "set"}">− ${it.sets.at(-1).drop ? "Drop" : "Set"}</button>` : ""}<button class="end" data-do="drop-item" data-n="${n}">Remove exercise</button></footer></section>`;
-      }).join("") || `<p class="soft empty">Add your first exercise.</p>`}
+          <footer><button data-do="add-set" data-n="${n}" aria-label="Add set">+ Set</button>${x.kind !== "c" && it.sets.length ? `<button data-do="add-drop" data-n="${n}" aria-label="Add drop">+ Drop</button>` : ""}${it.sets.length > 1 ? `<button data-do="drop-set" data-n="${n}" aria-label="Remove last ${it.sets.at(-1).drop ? "drop" : "set"}">− ${it.sets.at(-1).drop ? "Drop" : "Set"}</button>` : ""}<button class="end" data-do="item-menu" data-n="${n}">More</button></footer></section>`;
+      }).join(""))(supersets(a.items)) || `<p class="soft empty">Add your first exercise.</p>`}
       <a class="btn plain" href="#pick/workout">Add exercise</a>
       <textarea data-note placeholder="Note" aria-label="Note" rows="2">${esc(a.note || "")}</textarea>
       <button class="btn" data-do="finish">${a.editing ? "Save changes" : "Finish workout"}</button>
@@ -234,9 +260,9 @@ const screens = {
     const r = draft;
     return `${top_(r.isNew ? "New routine" : "Edit routine")}
       <input class="name" data-routine-name value="${esc(r.name)}" placeholder="Name" aria-label="Routine name" maxlength="30" autocomplete="off">
-      ${r.items.map((it, n) => { const x = exercise(it.ex); return `<div class="row plan">${photo(x, 1)}<span class="grow"><b>${esc(x.name)}</b>
+      ${r.items.map((it, n) => { const x = exercise(it.ex); return `<div class="row plan ${it.with ? "with" : ""}">${photo(x, 1)}<span class="grow">${it.with ? `<small class="super">Superset with above</small>` : ""}<b>${esc(x.name)}</b>
         <span class="step"><button data-do="r-less" data-n="${n}" aria-label="One set less">−</button><small>${plural(it.sets, "set")}</small><button data-do="r-more" data-n="${n}" aria-label="One set more">+</button></span></span>
-        <span class="side"><button data-do="r-up" data-n="${n}" ${n ? "" : "disabled"}>Move up</button><button data-do="r-drop" data-n="${n}">Remove</button></span></div>`; }).join("")}
+        <span class="side"><button data-do="r-menu" data-n="${n}" aria-label="More for ${esc(x.name)}">More</button></span></div>`; }).join("")}
       <a class="btn plain" href="#pick/routine">Add exercise</a>
       <button class="btn" data-do="save-routine">Save routine</button>
       ${r.isNew ? "" : `<button class="btn plain danger" data-do="delete-routine">Delete routine</button>`}`;
@@ -268,6 +294,25 @@ const screens = {
       ${none.length ? `<h2>No tier yet</h2><p class="soft">${none.map(cap).join(", ")}</p>` : ""}
       <h2>How it works</h2><p class="soft">Your best set of the past half year is compared with lifters of your sex who log on Strength Level, for your body weight. They train seriously, so Gold is already good. Dumbbells count as the weight of one dumbbell. Half of those lifters reach Diamond, 20% reach Emerald and 5% reach Legend.</p>`;
   },
+
+  goals() {
+    const goals = state.profile?.goals || {};
+    return `${top_("Weekly goals")}<p class="soft">Sets per muscle each week, from Monday. A set counts for half when a muscle only helps. For muscle growth, 10 to 20 sets a week is a common target; less is fine to start.</p>
+      ${Object.keys(PARTS).map(p => `<div class="row goal-set"><b class="grow">${p}</b><span class="step"><button data-do="goal-step" data-p="${p}" data-d="-1" aria-label="${p}, one set less">−</button><small>${goals[p] ? plural(goals[p], "set") : "No goal"}</small><button data-do="goal-step" data-p="${p}" data-d="1" aria-label="${p}, one set more">+</button></span></div>`).join("")}
+      <button class="btn plain" data-do="goal-all" data-v="10">10 sets for every muscle</button>${Object.keys(goals).length ? `<button class="btn plain danger" data-do="goal-all" data-v="0">Remove all goals</button>` : ""}`;
+  },
+
+  plates() {
+    const p = plate, have = state.profile?.plates || PLATES, bar = state.profile?.bars?.[p.gear] ?? (p.gear === "barbell" ? 20 : 10);
+    return `${top_("Plates")}
+      <form class="plateform" data-form="none"><button type="button" class="round" data-do="plate-step" data-d="-2.5" aria-label="2.5 kg less">−</button><input name="kg" inputmode="decimal" value="${p.kg}" aria-label="Total weight in kg" autocomplete="off" data-plate><button type="button" class="round" data-do="plate-step" data-d="2.5" aria-label="2.5 kg more">+</button></form>
+      <div id="plates">${plateResult(p.kg, bar, have)}</div>
+      <h2>Bar</h2><div class="choices">${[20, 15, 10, 7.5].map(b => `<button data-do="bar" data-v="${b}" aria-pressed="${bar === b}">${b} kg</button>`).join("")}</div>
+      <h2>Plates in your gym</h2><div class="choices">${PLATES.map(b => `<button data-do="has-plate" data-v="${b}" aria-pressed="${have.includes(b)}">${b}</button>`).join("")}</div>`;
+  },
+
+  recap(month) { return recapScreen(month); },
+  photos() { return photosScreen(); },
 
   strength() {
     const all = Object.keys(LIFTS).map(id => [id, liftMax(state, id)]), total = all.every(([, m]) => m) ? all.reduce((t, [, m]) => t + m.max, 0) : 0;
@@ -305,6 +350,15 @@ const screens = {
       <label class="btn plain">Choose file<input type="file" accept=".json,.txt,application/json,text/plain" data-import hidden></label>`;
   }
 };
+let plate = { kg: 60, gear: "barbell" };
+const PLATE_LOOK = { 25: ["#d64541", 1], 20: ["#2f6bd6", 1], 15: ["#e8b92e", .86], 10: ["#2fa866", .72], 5: ["#e9edf2", .56], 2.5: ["#3a4352", .44], 1.25: ["#9aa5b5", .36] };
+function plateResult(kg, bar, have) {
+  const r = platesFor(kg, bar, have);
+  if (!r) return `<p class="soft center">That is lighter than the bar (${bar} kg).</p>`;
+  const count = [...new Set(r.plates)].map(p => `${r.plates.filter(q => q === p).length} × ${p} kg`);
+  return `<div class="barbell" aria-hidden="true"><i class="sleeve"></i>${r.plates.map(p => `<i class="disc" style="background:${PLATE_LOOK[p][0]};height:${PLATE_LOOK[p][1] * 116}px;width:${p >= 10 ? 20 : 13}px"></i>`).join("")}<i class="end"></i></div>
+    <p class="center plates-text">${count.length ? `<b>${count.join(" + ")}</b><br><span class="soft">on each side</span>` : `<b>Only the bar</b>`}</p>${r.rest ? `<p class="soft center">${show(r.rest)} kg short: that can't be made with your plates.</p>` : ""}`;
+}
 function calorieLine() { const c = calories(state.profile, latestWeight()?.kg); return c ? `${show(Math.round(c.target / 10) * 10)} kcal a day` : "What you need per day"; }
 const monthOf = w => new Date(w.start).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 const finder = () => `<input class="search" type="search" placeholder="Search" aria-label="Search exercises" value="${esc(query)}" data-search autocomplete="off">
@@ -342,7 +396,7 @@ function render() {
   const main = ["home", "exercises", "history"].includes(name);
   tabs.hidden = !main;
   if (main) tabs.innerHTML = [["home", "Workout"], ["exercises", "Exercises"], ["history", "History"]].map(([k, l]) => `<a href="#${k}" ${k === name ? 'aria-current="page"' : ""}>${icon(ICONS[k])}${l}</a>`).join("");
-  scrollTo(0, y); lastRoute = key; drawRest(); move();
+  scrollTo(0, y); lastRoute = key; drawRest(); move(); photosAfterRender();
 }
 addEventListener("hashchange", () => {
   const [name] = route();
@@ -378,11 +432,46 @@ const put = (list, r) => { r.updated = Date.now(); state[list] = [...state[list]
 const remove = (list, id) => { state[list] = state[list].filter(x => x.id !== id); state.deleted[id] = Date.now(); };
 const actions = {
   back,
+  ...recapActions, ...photoActions,
+  async "set-kind"({ n, i }) {
+    n = +n; i = +i;
+    const it = state.active.items[n], s = it.sets[i], above = it.sets[i - 1], nr = grouped(working(it.sets.slice(0, i + 1))).length;
+    const v = await choose(s.warm ? "Warm-up" : s.drop ? `Set ${nr}, drop` : `Set ${nr}`, [(s.warm || s.drop) && ["set", "Normal set"], !s.warm && ["warm", "Warm-up"], !s.drop && above && !above.warm && ["drop", "Drop of the set above"], it.sets.length > 1 && ["gone", "Remove this set", "danger"]]);
+    if (!v || state.active?.items[n] !== it) return;
+    const after = it.sets[i + 1];
+    if (v === "set") { delete s.warm; delete s.drop; }
+    if (v === "drop") { delete s.warm; s.drop = true; }
+    if (v === "warm") { delete s.drop; s.warm = true; }
+    if (v === "gone") it.sets.splice(i, 1);
+    if (after?.drop && (v === "warm" || (v === "gone" && !s.drop))) delete after.drop; // it lost the set it belonged to
+    save(); render();
+  },
+  async "item-menu"({ n }) {
+    n = +n;
+    const it = state.active.items[n], x = exercise(it.ex), bar = ["barbell", "e-z curl bar"].includes(x.gear);
+    const v = await choose(x.name, [bar && ["plates", "Which plates?"], n > 0 && !it.with && ["join", `Superset with ${exercise(state.active.items[n - 1].ex).name}`], it.with && ["part", "Take out of the superset"], ["gone", "Remove exercise", "danger"]]);
+    if (state.active?.items[n] !== it) return;
+    if (v === "plates") {
+      const last = sessions(state, it.ex, state.active.start, state.active.id)[0]?.all, i = Math.max(0, it.sets.findIndex(s => !s.done));
+      plate = { kg: it.sets[i]?.kg || (it.sets.length ? hint(last, it.sets, i, it.goal).kg : 0) || 60, gear: x.gear }; return go("plates");
+    }
+    if (v === "join") it.with = true;
+    if (v === "part") { delete it.with; }
+    if (v === "gone") return actions["drop-item"]({ n });
+    if (v) { save(); render(); }
+  },
+  "make-rest"() { maker = { ...maker, parts: weekGoals(state).filter(g => g.left).map(g => g.part), plan: null }; go("make"); },
+  "goal-step"({ p, d }) { const goals = { ...state.profile?.goals }, v = Math.max(0, Math.min(40, (goals[p] || 0) + +d)); if (v) goals[p] = v; else delete goals[p]; setProfile({ goals }); save(); render(); },
+  async "goal-all"({ v }) { if (Object.keys(state.profile?.goals || {}).length && !await ask(+v ? "Replace your goals with 10 sets for every muscle?" : "Remove all goals?", +v ? "Replace" : "Remove")) return; setProfile({ goals: +v ? Object.fromEntries(Object.keys(PARTS).map(p => [p, +v])) : {} }); save(); render(); },
+  "plate-step"({ d }) { plate.kg = Math.max(0, Math.round((plate.kg + +d) * 100) / 100); render(); },
+  bar({ v }) { setProfile({ bars: { ...state.profile?.bars, [plate.gear]: +v } }); save(); render(); },
+  "has-plate"({ v }) { const have = state.profile?.plates || PLATES; setProfile({ plates: PLATES.filter(p => p === +v ? !have.includes(p) : have.includes(p)) }); save(); render(); },
   "map-mode"({ v }) { mapMode = v; try { localStorage.setItem("gym-log-mode", v); } catch {} render(); },
   muscle({ m }) {
     app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m));
     const at = app.querySelector("[data-map]");
     if (route()[0] === "home" && mapMode === "Strength") { const r = ranks(state)?.[m]; at.innerHTML = r ? `<b>${cap(m)}: ${TIERS[r.tier][0]}</b>, stronger than ${r.percent}%<br>${esc(rankFrom(r))}` : `${cap(m)}: no tier yet`; return; }
+    if (route()[0] === "home" && mapMode === "Goal") { const p = partOf(m), g = weekGoals(state).find(g => g.part === p); at.textContent = g ? `${p}: ${show(g.done)} of ${g.goal} sets` : `${p}: no goal`; return; }
     const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : mapWorkouts())[m] || 0;
     at.textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`;
   },
@@ -396,7 +485,7 @@ const actions = {
   unplan({ n }) { maker.plan = maker.plan.filter((_, i) => i !== +n); render(); },
   async "start-plan"() {
     if (state.active) { if (await ask(`${state.active.name} is still open.`, "Continue it")) go("workout"); return; }
-    state.active = { id: newId(), name: maker.parts.slice(0, 3).join(" & "), start: Date.now(), items: maker.plan.map(({ ex, sets, goal: { why, ...goal } }) => ({ ex, goal, sets: Array.from({ length: sets }, () => ({})) })) };
+    state.active = { id: newId(), name: maker.parts.slice(0, 3).join(" & "), start: Date.now(), items: maker.plan.map(({ ex, sets, goal: { why, ...goal } }) => ({ ex, goal, sets: emptySets(sessions(state, ex)[0]?.all, sets) })) };
     maker.plan = null; save(); go("workout", true);
   },
   async "keep-plan"() {
@@ -411,14 +500,14 @@ const actions = {
       return go("workout");
     }
     const r = state.routines.find(r => r.id === id);
-    state.active = { id: newId(), name: r?.name || "Workout", start: Date.now(), items: (r?.items || []).map(i => ({ ex: i.ex, sets: Array.from({ length: i.sets }, () => ({})) })) };
+    state.active = { id: newId(), name: r?.name || "Workout", start: Date.now(), items: (r?.items || []).map(i => ({ ex: i.ex, sets: emptySets(sessions(state, i.ex)[0]?.all, i.sets), ...(i.with && { with: true }) })) };
     save(); go("workout");
   },
   tick({ n, i }, button) {
     const it = state.active.items[n], s = it.sets[i], x = exercise(it.ex);
     if (s.done) delete s.done;
     else {
-      const h = hint(sessions(state, it.ex, state.active.start, state.active.id)[0]?.sets, it.sets, +i, it.goal);
+      const h = hint(sessions(state, it.ex, state.active.start, state.active.id)[0]?.all, it.sets, +i, it.goal);
       for (const [k, , , needed] of FIELDS[x.kind]) {
         const input = app.querySelector(`input[data-n="${n}"][data-i="${i}"][data-k="${k}"]`);
         // Something typed that is not a number must not silently become last time's value
@@ -428,7 +517,9 @@ const actions = {
       }
       s.done = true;
       const next = it.sets[+i + 1]; // no rest before a drop that is already waiting
+      const round = roundDone(state.active.items, +n, +i); // in a superset the next exercise comes first
       if (next?.drop && !next.done) rest = null;
+      else if (!round.done) { rest = null; save(); render(); if (!state.active.editing) app.querySelector(`[data-item="${round.next}"]`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); return; }
       else if (state.rest && !state.active.editing && x.kind !== "c") {
         rest = { until: Date.now() + state.rest * 1000, total: state.rest * 1000 };
         try { sound ||= new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch {}
@@ -439,11 +530,11 @@ const actions = {
   "add-set"({ n }) { state.active.items[n].sets.push({}); save(); render(); },
   // Behind the set you just did, and the rest timer stops, because a drop follows right away
   "add-drop"({ n }) {
-    const sets = state.active.items[n].sets, groups = grouped(sets), g = groups.findLast(g => g.some(s => s.done)) || groups.at(-1), i = sets.indexOf(g.at(-1)) + 1;
+    const sets = state.active.items[n].sets, groups = grouped(sets).filter(g => !g[0].warm), g = groups.findLast(g => g.some(s => s.done)) || groups.at(-1); if (!g) return;
+    const i = sets.indexOf(g.at(-1)) + 1;
     sets.splice(i, 0, { drop: true }); rest = null; save(); render();
-    if (!Object.keys(hint(sessions(state, state.active.items[n].ex, state.active.start, state.active.id)[0]?.sets, sets, i)).length) app.querySelector(`input[data-n="${n}"][data-i="${i}"]`).focus();
+    if (!Object.keys(hint(sessions(state, state.active.items[n].ex, state.active.start, state.active.id)[0]?.all, sets, i)).length) app.querySelector(`input[data-n="${n}"][data-i="${i}"]`).focus();
   },
-  "toggle-drop"({ n, i }) { const s = state.active.items[n].sets[i]; if (s.drop) delete s.drop; else s.drop = true; save(); render(); },
   async "drop-set"({ n }) {
     const sets = state.active.items[n].sets;
     if (sets.at(-1).done && !await ask("Remove the last one? It is already ticked.", "Remove")) return;
@@ -452,10 +543,10 @@ const actions = {
   async "drop-item"({ n }) {
     const it = state.active.items[n];
     if (it.sets.some(s => s.done) && !await ask(`Remove ${exercise(it.ex).name} and its sets?`, "Remove")) return;
-    state.active.items.splice(n, 1); save(); render();
+    state.active.items = keepItems(state.active.items, i => i !== it); save(); render();
   },
   async finish() {
-    const a = state.active, items = a.items.map(i => ({ ex: i.ex, sets: ticked(i.sets) })).filter(i => i.sets.length);
+    const a = state.active, items = keepItems(a.items.map(i => ({ ex: i.ex, sets: ticked(i.sets), ...(i.with && { with: true }) })), i => i.sets.length);
     if (!items.length) { await ask("Tick at least one set first.", "OK", "Close"); return; }
     const open = a.items.flatMap(i => i.sets).filter(s => !s.done && Object.values(s).some(v => typeof v === "number")).length;
     if (open && !await ask(`${plural(open, "filled-in set")} not ticked. Finish without ${open === 1 ? "it" : "them"}?`, "Finish anyway", "Go back")) return;
@@ -480,14 +571,21 @@ const actions = {
   pick({ id }) { picked = picked.includes(id) ? picked.filter(p => p !== id) : [...picked, id]; render(); },
   "add-picked"() {
     const to = route()[1];
-    if (to === "workout" && state.active) { state.active.items.push(...picked.map(ex => ({ ex, sets: Array.from({ length: grouped(sessions(state, ex)[0]?.sets).length || (kindOf(state, ex) === "c" ? 1 : 3) }, () => ({})) }))); save(); }
+    if (to === "workout" && state.active) { state.active.items.push(...picked.map(ex => ({ ex, sets: emptySets(sessions(state, ex)[0]?.all, grouped(sessions(state, ex)[0]?.sets).length || (kindOf(state, ex) === "c" ? 1 : 3)) }))); save(); }
     if (to === "routine" && draft) draft.items.push(...picked.map(ex => ({ ex, sets: kindOf(state, ex) === "c" ? 1 : 3 })));
     picked = []; back();
   },
   "r-less"({ n }) { draft.items[n].sets = Math.max(1, draft.items[n].sets - 1); render(); },
   "r-more"({ n }) { draft.items[n].sets = Math.min(12, draft.items[n].sets + 1); render(); },
-  "r-up"({ n }) { draft.items.splice(n - 1, 0, ...draft.items.splice(n, 1)); render(); },
-  "r-drop"({ n }) { draft.items.splice(n, 1); render(); },
+  async "r-menu"({ n }) {
+    n = +n;
+    const it = draft.items[n], v = await choose(exercise(it.ex).name, [n > 0 && ["up", "Move up"], n > 0 && !it.with && ["join", `Superset with ${exercise(draft.items[n - 1].ex).name}`], it.with && ["part", "Take out of the superset"], ["gone", "Remove", "danger"]]);
+    if (v === "up") { draft.items.splice(n - 1, 0, ...draft.items.splice(n, 1)); delete draft.items[0].with; }
+    if (v === "join") it.with = true;
+    if (v === "part") delete it.with;
+    if (v === "gone") draft.items = keepItems(draft.items, i => i !== it);
+    if (v) render();
+  },
   async "save-routine"() {
     if (!draft.items.length) { await ask("Add at least one exercise first.", "OK", "Close"); return; }
     const { key, isNew, ...r } = draft, at = state.routines.findIndex(x => x.id === r.id);
@@ -527,10 +625,12 @@ document.addEventListener("input", e => {
     else s[d.k] = d.k === "reps" || d.k === "sec" ? Math.round(v) : v;
     save();
   } else if ("note" in d) { state.active.note = el.value; save(); }
+  else if ("plate" in d) { const v = readNumber(el.value); el.classList.toggle("bad", v == null); if (v != null) { plate.kg = v; document.getElementById("plates").innerHTML = plateResult(v, state.profile?.bars?.[plate.gear] ?? (plate.gear === "barbell" ? 20 : 10), state.profile?.plates || PLATES); } }
   else if ("routineName" in d) draft.name = el.value;
   else if ("search" in d) { query = el.value; document.getElementById("list").innerHTML = exerciseList(route()[0] === "pick"); }
 });
 document.addEventListener("change", async e => {
+  if ("photo" in e.target.dataset) return photoInput(e.target);
   if ("profile" in e.target.dataset) {
     const { name, value } = e.target, n = readNumber(value), ok = name === "born" ? n >= 1900 && n <= new Date().getFullYear() : n >= 100 && n <= 250;
     e.target.classList.toggle("bad", !!value.trim() && !ok);

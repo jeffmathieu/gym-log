@@ -3,12 +3,12 @@
   --bg: #ffffff; --ink: #14181f; --soft: #5b6470; --line: #e1e5ea; --fill: #f1f4f7;
   --accent: #1f4fd1; --on-accent: #ffffff; --wash: #e6edfd; --danger: #b3261e;
   --tile: #eef2f7; --d0: #c3ccd8; --d1: #2b3648; --d2: #2f6bff; --d3: #5b6779; --d4: #8d99aa;
-  --skin: #ffffff; --none: #d9dee6; --edge: #3d4458;
+  --skin: #ffffff; --none: #d9dee6; --edge: #3d4458; --good: #22b573;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #111418; --ink: #f2f5f8; --soft: #a1abb7; --line: #2b323a; --fill: #1d2229; --accent: #86a8ff; --on-accent: #0d1530; --wash: #1f2c4d; --danger: #ff9a90;
     --tile: #232a33; --d0: #46515f; --d1: #dfe6ef; --d2: #4f86ff; --d3: #8a97a8; --d4: #8893a1;
-    --skin: #2a323c; --none: #46515f; --edge: #0d1013; }
+    --skin: #2a323c; --none: #46515f; --edge: #0d1013; --good: #22b573; }
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -111,7 +111,7 @@ h2 a { font-size: 16px; font-weight: 600; color: var(--accent); padding: 8px 4px
 .log header a { display: flex; gap: 14px; align-items: center; }
 .log header .photo { width: 104px; height: 72px; border-radius: 12px; flex: none; }
 .log header b { display: block; font-size: 18px; line-height: 1.25; }
-.log header small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.log header small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .sets { display: grid; gap: 8px; align-items: center; margin-top: 12px; grid-template-columns: 54px 1fr 54px; }
 .sets.f2 { grid-template-columns: 54px 1fr 1fr 54px; }
 .sets .h { font-size: 13px; color: var(--soft); text-align: center; }
@@ -178,10 +178,22 @@ main.make { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
 .lift dt { font-size: 13px; color: var(--soft); } .lift dd { margin: 0; font-weight: 650; }
 .huge { font-size: 34px !important; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; } .two label { font-weight: 600; } .two input { width: 100%; height: 52px; padding: 0 14px; margin-top: 6px; background: var(--fill); }
-.two-up { grid-template-columns: 1fr 1fr; }
+.three-up { grid-template-columns: repeat(3, 1fr); }
 svg.badge { width: 44px; height: 44px; flex: none; stroke: none; }
 .tiers { flex-wrap: wrap; gap: 4px 12px; font-size: 13px; } .tiers span { display: flex; align-items: center; gap: 5px; } .tiers i { width: 11px; height: 11px; background: none; }
 .rank { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); } .rank b, .rank small { display: block; }
 .rank em { font-style: normal; font-size: 14px; padding: 1px 9px; border-radius: 9px; margin-left: 4px; background: color-mix(in srgb, var(--t) 24%, transparent); }
 .rank.first b { font-size: 26px; } .rank.first .badge { width: 64px; height: 64px; }
 .bar { display: block; height: 6px; border-radius: 3px; background: var(--fill); margin: 7px 0 4px; overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 3px; }
+
+/* warm-ups, supersets, goals and plates */
+.super { color: var(--soft); font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+.log.with, .done.with { border-left: 3px solid var(--accent); padding-left: 12px; } .log:has(+ .with), .done:has(+ .with) { border-left: 3px solid var(--accent); padding-left: 12px; border-bottom-color: transparent; }
+.plan.with .photo { margin-left: 16px; }
+.warmup { list-style: none; margin-left: -20px; opacity: .8; } .next { color: var(--soft); font-size: 15px; margin-top: 6px; } .next b { color: var(--accent); }
+.quiet { background: none !important; color: var(--soft) !important; margin-top: 4px; }
+.goalrow { display: grid; grid-template-columns: 92px 1fr 62px; align-items: center; gap: 10px; font-size: 15px; padding: 4px 0; } .goalrow .bar { margin: 0; height: 8px; border-radius: 4px; } .goalrow b { text-align: right; font-variant-numeric: tabular-nums; }
+.goal-set .step { display: flex; align-items: center; gap: 8px; } .goal-set .step small { min-width: 66px; text-align: center; } .goal-set .step button { width: 44px; height: 44px; }
+.plateform { display: flex; justify-content: center; align-items: center; gap: 16px; margin: 10px 0 20px; } .plateform input { width: 150px; height: 64px; text-align: center; font-size: 32px; font-weight: 700; background: var(--fill); } .plateform .round { font-size: 24px; }
+.barbell { display: flex; align-items: center; justify-content: center; gap: 3px; height: 128px; } .barbell i { display: block; } .sleeve { width: 70px; height: 9px; background: var(--d4); border-radius: 4px 0 0 4px; } .barbell .end { width: 34px; height: 15px; background: var(--d4); border-radius: 0 4px 4px 0; }
+.disc { border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); } .plates-text b { font-size: 20px; }

@@ -1,0 +1,30 @@
+/* month recap */
+.rc-nav { display: flex; justify-content: space-between; margin: -10px 0 8px; } .rc-nav button { min-height: 44px; }
+.rc-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rc-num { background: var(--fill); border-radius: 16px; padding: 14px; min-width: 0; } .rc-num b, .rc-num small { display: block; }
+.rc-num b { font-size: 25px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rc-nums + .soft { margin-top: 12px; }
+.rc-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+.rc-list { padding-left: 24px; margin-top: 14px; } .rc-list li { padding: 5px 0; }
+.rc-weight { font-size: 25px; }
+.rc-card { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; margin: 12px 0; border-radius: 16px; background: var(--wash); color: var(--accent); }
+.rc-card b, .rc-card small { display: block; }
+
+/* progress photos */
+.ph-gap { margin-top: 10px; }
+.ph-card { padding: 16px; margin: 12px 0; border-radius: 16px; background: var(--fill); } .ph-card > b, .ph-card > small { display: block; }
+.ph-card .btn.plain { background: var(--bg); }
+.ph-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ph-busy { opacity: .5; pointer-events: none; }
+.ph-tile { min-width: 0; border-radius: 16px; } .ph-tile b, .ph-tile small { display: block; } .ph-tile b { font-size: 16px; }
+.ph-tile img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 14px; margin-bottom: 6px; background: var(--fill); }
+.ph-big { border-radius: 20px; overflow: hidden; background: var(--fill); min-height: 240px; } .ph-big img { display: block; width: 100%; max-height: 74vh; object-fit: contain; }
+.ph-stage { position: relative; aspect-ratio: 3 / 4; border-radius: 20px; overflow: hidden; background: var(--fill); touch-action: pan-y; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+.ph-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-touch-callout: none; pointer-events: none; }
+.ph-over { position: absolute; inset: 0; -webkit-clip-path: inset(0 calc(100% - var(--cut)) 0 0); clip-path: inset(0 calc(100% - var(--cut)) 0 0); background: var(--fill); }
+.ph-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.ph-stage:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ph-line { position: absolute; top: 0; bottom: 0; left: var(--cut); width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 4px rgb(0 0 0 / .5); }
+.ph-line::after { content: "↔"; position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #14181f; font-style: normal; font-size: 20px; box-shadow: 0 1px 6px rgb(0 0 0 / .4); }
+.ph-picks label { font-weight: 600; min-width: 0; } .ph-picks small { display: block; margin-top: 4px; }
+.ph-picks select { display: block; width: 100%; height: 52px; padding: 0 12px; margin-top: 6px; background: var(--fill); font-weight: 400; }

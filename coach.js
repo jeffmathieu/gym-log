@@ -14,7 +14,7 @@ function muscleSets(state, workouts) {
   const out = {};
   for (const w of workouts) for (const i of w.items) {
     const x = findEx(state, i.ex); if (!x || x.kind === "c") continue;
-    const n = grouped(i.sets).length, main = x.muscles || GROUP_MUSCLES[x.group] || [];
+    const n = grouped(working(i.sets)).length, main = x.muscles || GROUP_MUSCLES[x.group] || [];
     for (const m of main) out[m] = (out[m] || 0) + n;
     for (const m of x.also || []) if (!main.includes(m)) out[m] = (out[m] || 0) + n / 2;
   }
@@ -32,6 +32,57 @@ const STAPLES = new Set(["bench-press", "incline-dumbbell-press", "dumbbell-benc
 const compound = x => (x.also || []).length >= 2;
 const stepOf = (x, kg) => kg < 10 ? 1 : x.gear === "dumbbell" ? 2 : 2.5; // the smallest jump that usually exists
 
+/* ---------- progress ---------- */
+const rangeOf = reps => reps <= 6 ? [3, 6] : reps <= 12 ? [8, 12] : [12, 20];
+// Three workouts in a row without beating what you did before, and not because you went lighter
+function stuck(past, kind) {
+  if (kind !== "w" || past.length < 4) return false;
+  const top = past.map(s => Math.max(...s.sets.map(oneRepMax))), before = Math.max(...top.slice(3, 9)), last = top.slice(0, 3);
+  return Math.max(...last) <= before * 1.005 && Math.min(...last) >= before * .95;
+}
+// What to do next time, from everything before `before` (or until now)
+function advice(state, x, before = Infinity, skip = null) {
+  const past = sessions(state, x.id, before, skip);
+  if (!past.length || x.kind === "c") return null;
+  const best = past[0].sets.reduce((a, b) => beats(x.kind, b, [a]) ? b : a);
+  if (x.kind === "t") return { goal: { sec: best.sec + 5 }, why: "5 seconds more" };
+  if (x.kind === "b") return { goal: { ...(best.kg && { kg: best.kg }), reps: best.reps + 1 }, why: "one rep more" };
+  const step = stepOf(x, best.kg), [lo, hi] = rangeOf(best.reps);
+  if (stuck(past, x.kind)) return { goal: { kg: Math.max(step, Math.floor(best.kg * .9 / step + 1e-9) * step), reps: best.reps }, why: "you've been stuck for 3 workouts, so go 10% lighter and build up again", stuck: true };
+  return best.reps >= hi ? { goal: { kg: best.kg + step, reps: lo }, why: "more weight" } : { goal: { kg: best.kg, reps: best.reps + 1 }, why: "one rep more" };
+}
+
+/* ---------- weekly goals ---------- */
+const mondayOf = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7).getTime(); };
+// Sets per part: a full set if the exercise is for it, half if it only helps
+function partSets(state, workouts) {
+  const out = {};
+  for (const w of workouts) for (const i of w.items) {
+    const x = findEx(state, i.ex); if (!x || x.kind === "c") continue;
+    const n = grouped(working(i.sets)).length, main = x.muscles || GROUP_MUSCLES[x.group] || [];
+    for (const [p, muscles] of Object.entries(PARTS)) {
+      const c = main.some(m => muscles.includes(m)) ? n : (x.also || []).some(m => muscles.includes(m)) ? n / 2 : 0;
+      if (c) out[p] = (out[p] || 0) + c;
+    }
+  }
+  return out;
+}
+// This week: per part with a goal, what is done and what is left
+function weekGoals(state, now = Date.now()) {
+  const done = partSets(state, state.workouts.filter(w => w.start >= mondayOf(now) && w.start <= now));
+  return Object.keys(PARTS).filter(p => state.profile?.goals?.[p] > 0).map(p => ({ part: p, goal: state.profile.goals[p], done: done[p] || 0, left: Math.max(0, state.profile.goals[p] - (done[p] || 0)) }));
+}
+
+/* ---------- plates ---------- */
+const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
+// Plates for one side. rest is what can't be made, in kg on the bar.
+function platesFor(kg, bar, have = PLATES) {
+  let side = Math.round((kg - bar) / 2 * 1000), plates = [];
+  if (side < 0) return null;
+  for (const p of have.slice().sort((a, b) => b - a)) while (side >= p * 1000) { plates.push(p); side -= p * 1000; }
+  return { plates, rest: side / 500 };
+}
+
 // What to aim for, from the last time you did it: one rep more, or a bit more weight once you reach the top of the range
 function target(state, x, aim, now = Date.now()) {
   const { lo, hi } = AIMS[aim], last = sessions(state, x.id)[0], sets = last && grouped(last.sets).map(g => g[0]);
@@ -40,6 +91,7 @@ function target(state, x, aim, now = Date.now()) {
   const best = sets.reduce((a, b) => beats(x.kind, b, [a]) ? b : a), why = `Last time ${setText(x.kind, best)}`;
   if (x.kind === "b") return { ...(best.kg && { kg: best.kg }), reps: best.reps + 1, why };
   const weeks = (now - last.start) / 6048e5, max = oneRepMax(best), inRange = best.reps >= lo && best.reps <= hi;
+  if (weeks < 6 && inRange && stuck(sessions(state, x.id), x.kind)) return { ...advice(state, x).goal, why: why + ", 3 times stuck, so lighter" };
   if (inRange && weeks < 6) return best.reps < hi ? { kg: best.kg, reps: best.reps + 1, why } : { kg: best.kg + stepOf(x, best.kg), reps: lo, why };
   // Other reps than last time, or a long break: work it out from the estimated 1-rep max, and start 10% lighter after a break
   const reps = Math.round((lo + hi) / 2), raw = max / (1 + reps / 30) * (weeks < 6 ? 1 : .9), step = stepOf(x, raw);
@@ -94,7 +146,7 @@ function ranks(state, now = Date.now()) {
   const sex = state.profile?.sex, kg = state.weights.reduce((a, w) => !a || w.id > a.id ? w : a, null)?.kg;
   if (!sex || !kg) return null;
   const out = {}, sets = [];
-  for (const w of state.workouts) if (now - w.start < 182 * 864e5) for (const i of w.items) for (const s of i.sets) sets.push([i.ex, s]);
+  for (const w of state.workouts) if (now - w.start < 182 * 864e5) for (const i of w.items) for (const s of working(i.sets)) sets.push([i.ex, s]);
   for (const [ex, s] of Object.entries(state.profile.lifts || {})) sets.push([ex, s]);
   for (const [ex, s] of sets) {
     const std = STANDARDS[ex], x = std && findEx(state, ex); if (!x || !(s.reps > 0)) continue;
@@ -148,4 +200,4 @@ function addHealth(state, text) {
   return weights === state.weights ? state : { ...state, weights };
 }
 
-if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx });
+if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, partSets, weekGoals, mondayOf, stuck, advice, platesFor, PLATES, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx });
