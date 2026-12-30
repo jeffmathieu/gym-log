@@ -28,7 +28,7 @@ const PROBLEMS = {
 const needsYou = () => link && ["key", "access", "write", "unreadable"].includes(link.error);
 const unsent = () => link && signature(state) !== link.sig;
 // Draws the screen again, unless that would get in the way of what you are doing
-const refresh = () => { if (["home", "settings", "history", "w"].includes(route()[0]) && !document.activeElement?.matches("input, textarea") && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } };
+const refresh = () => { if (["home", "progress", "settings", "history", "w"].includes(route()[0]) && !document.activeElement?.matches("input, textarea") && !document.querySelector("dialog[open]")) { const y = scrollY; render(); scrollTo(0, y); } };
 async function sync(always) {
   if (!link || syncing || (always !== true && !unsent())) return;
   const mine = link;
@@ -43,7 +43,9 @@ async function sync(always) {
 const uploadText = () => link.error ? PROBLEMS[link.error] : !link.at || unsent() ? "Uploading…" : `Up to date. Last upload: ${day(link.at).toLowerCase()}, ${new Date(link.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const allExercises = () => [...EXERCISES, ...state.custom];
-const exercise = id => allExercises().find(x => x.id === id) || { id, name: "Deleted exercise", group: "", kind: "w", custom: true };
+// A built-in exercise this version doesn't know yet (the log can be newer than the app) still gets a readable name. Your own have ids without words.
+const unknownName = id => /^[a-z]{2,}(-[a-z0-9]+)+$/.test(id) ? cap(id.replaceAll("-", " ")) : "Deleted exercise";
+const exercise = id => allExercises().find(x => x.id === id) || { id, name: unknownName(id), group: "", kind: "w", custom: true };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
 const plural = (n, word) => `${show(n)} ${word}${n === 1 ? "" : "s"}`;
 const DAY = 864e5;
@@ -84,7 +86,7 @@ function move() {
   moving = requestAnimationFrame(step);
 }
 const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const ICONS = { home: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", exercises: "M4 5h7v6H4zM4 14h7v6H4zM15 7h6M15 11h4M15 16h6M15 20h4", history: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", back: "M15 5l-7 7 7 7", drop: "M7 5v9h10M13 10l4 4-4 4", check: "M5 12.5l4.5 4.5L19 7.5", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0" };
+const ICONS = { progress: "M4 17l5-6 4 3 7-8M15 6h5v5", plus: "M12 5v14M5 12h14", wand: "M5 19L15 9M17 3v4M15 5h4M19 11v4M17 13h4M8 4v3M6.5 5.5h3", home: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", exercises: "M4 5h7v6H4zM4 14h7v6H4zM15 7h6M15 11h4M15 16h6M15 20h4", history: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", back: "M15 5l-7 7 7 7", drop: "M7 5v9h10M13 10l4 4-4 4", check: "M5 12.5l4.5 4.5L19 7.5", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0" };
 const top_ = (title, right = "") => `<header class="top"><button class="round" data-do="back" aria-label="Back">${icon(ICONS.back)}</button><h1>${title}</h1>${right}</header>`;
 
 function ask(title, yes, no = "Cancel") {
@@ -133,6 +135,10 @@ function strengthMap() {
     <p class="legend tiers" aria-hidden="true">${TIERS.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</p>
     <p class="soft center" data-map role="status">${list.length ? "Tap a muscle to see its tier" : "Log some sets to get your first tiers"}</p><a class="btn plain" href="#ranks">See all tiers</a>`;
 }
+const PLAY = `<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>`;
+// The week's goals on the figure: reached, started, or not yet
+const goalFigure = list => { const by = Object.fromEntries(list.map(g => [g.part, g])); return figure(m => { const g = by[partOf(m)]; return !g ? "var(--skin)" : !g.left ? "var(--done)" : g.done ? "var(--some)" : "var(--none)"; }, list.map(g => `${g.part} ${show(g.done)} of ${g.goal} sets`).join(", ") || "No goals yet", "muscle"); };
+const goalKey = `<p class="key" data-map role="status"><span><i class="k2"></i>Goal reached</span><span><i class="k1"></i>Started</span><span><i class="k0"></i>Not yet</span></p>`;
 const goalRows = list => list.map(g => `<div class="goalrow"><span>${g.part}</span><i class="bar"><i style="width:${Math.min(100, g.done / g.goal * 100)}%;background:${g.left ? "var(--accent)" : "var(--good)"}"></i></i><b>${show(g.done)} / ${g.goal}</b></div>`).join("");
 function goalMap() {
   const list = weekGoals(state), by = Object.fromEntries(list.map(g => [g.part, g])), left = list.filter(g => g.left);
@@ -155,23 +161,33 @@ const workoutRow = w => `<a class="row" href="#w/${w.id}"><span class="stack">${
 
 const screens = {
   home() {
-    const now = new Date(), monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
-    const trained = new Set(state.workouts.map(w => dateKey(w.start)));
+    const now = Date.now(), monday = new Date(mondayOf(now)), goals = weekGoals(state), left = goals.filter(g => g.left), a = state.active, next = nextRoutine(state);
+    const trained = new Set(state.workouts.map(w => dateKey(w.start))), count = state.workouts.filter(w => w.start >= +monday && w.start <= now).length;
     const week = [..."MTWTFSS"].map((l, i) => {
       const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i), on = trained.has(dateKey(d));
-      return `<li class="${on ? "on" : ""} ${dateKey(d) === dateKey(now) ? "today" : ""}"><span>${l}</span><i aria-label="${on ? "trained" : "no workout"}">${on ? icon(ICONS.check) : d.getDate()}</i></li>`;
+      return `<li class="${on ? "on" : ""} ${dateKey(d) === dateKey(now) ? "today" : ""}"><span>${l}</span><i aria-label="${d.getDate()}, ${on ? "trained" : "no workout"}">${on ? icon(ICONS.check) : d.getDate()}</i></li>`;
     }).join("");
-    const bw = state.weights.slice().sort((a, b) => b.id < a.id ? -1 : 1)[0], a = state.active;
-    return `<header class="top"><h1 class="big">Gym Log</h1><a class="round" href="#settings" aria-label="Settings">${icon(ICONS.gear)}</a></header>
-    ${needsYou() ? `<a class="warn problem" href="#settings">Your log is not uploading. Open Settings to fix it.</a>` : ""}<ul class="week" aria-label="This week">${week}</ul>
-    ${a ? `<a class="btn" href="#workout">Continue ${esc(a.name)}</a>` : `<button class="btn" data-do="start">Start empty workout</button>`}
-    <a class="btn plain" href="#make">Make a workout for me</a>
+    const parts = next?.parts.map(p => p.toLowerCase()) || [], sentence = !goals.length ? "" : !left.length ? "You reached every goal this week." : parts.length ? `You still need ${parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " : ""}${parts.at(-1)}.` : "";
+    return `<header class="top"><h1 class="big">This Week</h1><a class="round" href="#settings" aria-label="Settings">${icon(ICONS.gear)}</a></header>
+    ${needsYou() ? `<a class="warn problem" href="#settings">Your log is not uploading. Open Settings to fix it.</a>` : ""}
+    <section class="hero"><div class="hero-top"><b>${goals.length ? `${goals.length - left.length} of ${goals.length} muscle goals` : "No goals yet"}</b><span>${plural(count, "workout")}</span></div>
+      <ul class="week" aria-label="This week">${week}</ul>
+      ${goalFigure(goals)}
+      ${goals.length ? goalKey : `<p class="key"><a href="#goals">Set weekly goals</a></p>`}
+      ${a ? `<div class="upnext"><h2>${esc(a.name)} is still open</h2><p>Started ${day(a.start).toLowerCase()} at ${new Date(a.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.</p><a class="btn pill" href="#workout">${PLAY}<span>Continue ${esc(a.name)}</span></a></div>`
+      : next ? `<div class="upnext"><h2>Next: ${esc(next.routine.name)}</h2>${sentence ? `<p>${sentence}</p>` : ""}<button class="btn pill" data-do="start" data-id="${next.routine.id}">${PLAY}<span>Start ${esc(next.routine.name)}</span></button></div>`
+      : `<div class="upnext"><button class="btn pill" data-do="start">${PLAY}<span>Start Workout</span></button></div>`}
+    </section>
+    <h2 class="over">Routines <a href="#routine/new">New</a></h2>
+    ${state.routines.length ? `<div class="cells">${state.routines.map(r => `<div class="cell"><a href="#routine/${r.id}" aria-label="${esc(r.name)}, ${plural(r.items.length, "exercise")}. Edit">${r.items.length ? photo(exercise(r.items[0].ex), 1) : `<span class="photo blank"></span>`}
+      <span class="grow"><b>${esc(r.name)}</b><small>${plural(r.items.length, "exercise")}</small></span></a><button class="play" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}">${PLAY}</button></div>`).join("")}</div>` : `<p class="soft">No routines yet. Make one to start faster.</p>`}
+    <div class="cells doing"><a class="cell" href="#make">${icon(ICONS.wand)}Make a Workout for Me</a>${a ? "" : `<button class="cell" data-do="start">${icon(ICONS.plus)}Start Empty Workout</button>`}</div>`;
+  },
+
+  progress() {
+    const bw = latestWeight();
+    return `<header class="top"><h1 class="big">Progress</h1></header>
     ${photoCard()}${recapCard()}
-    <h2>Routines <a href="#routine/new">New</a></h2>
-    <div class="routines">${state.routines.map(r => `<article class="routine">
-      <button class="cover" data-do="start" data-id="${r.id}" aria-label="Start ${esc(r.name)}"><span class="strip">${r.items.slice(0, 4).map(i => photo(exercise(i.ex), 1)).join("")}</span>
-      <b>${esc(r.name)}</b><small>${plural(r.items.length, "exercise")}</small></button>
-      <a class="edit" href="#routine/${r.id}" aria-label="Edit ${esc(r.name)}">Edit</a></article>`).join("") || `<p class="soft">No routines yet. Make one to start faster.</p>`}</div>
     ${musclesBlock()}
     <h2>Body weight</h2>
     <form class="weigh" data-form="weigh"><label class="grow">${bw ? `${show(bw.kg)} kg <small>${day(new Date(bw.id.slice(3) + "T12:00").getTime())}</small>` : `<small>Not logged yet</small>`}</label>
@@ -181,8 +197,7 @@ const screens = {
     <a class="row tool" href="#calories"><span class="grow"><b>Calories</b><small>${calorieLine()}</small></span></a>
     <a class="row tool" href="#plates"><span class="grow"><b>Plates</b><small>Which plates go on the bar</small></span></a>
     <a class="row tool" href="#recap"><span class="grow"><b>Month recap</b><small>Your month in numbers, to share</small></span></a>
-    <a class="row tool" href="#photos"><span class="grow"><b>Progress photos</b><small>Only on this phone</small></span></a>
-    ${state.workouts.length ? `<h2>Recent <a href="#history">All</a></h2>${byDate(state).slice(0, 3).map(workoutRow).join("")}` : ""}`;
+    <a class="row tool" href="#photos"><span class="grow"><b>Progress photos</b><small>Only on this phone</small></span></a>`;
   },
 
   exercises() { return `<header class="top"><h1 class="big">Exercises</h1><a class="textlink" href="#custom">New</a></header>${finder()}<div id="list">${exerciseList()}</div>`; },
@@ -329,10 +344,12 @@ const screens = {
     return `${top_("Calories")}
       ${c ? `<div class="facts"><div><small>${p.aim && p.aim !== "keep" ? `To ${p.aim} weight` : "To keep your weight"}</small><b class="huge">${round(c.target)} kcal</b></div></div>
         <div class="facts"><div><small>To stay the same</small><b>${round(c.keep)}</b></div><div><small>At rest</small><b>${round(c.rest)}</b></div><div><small>Protein</small><b>${Math.round(c.protein[0])}–${Math.round(c.protein[1])} g</b></div></div>`
-        : `<p class="soft">${age < 18 ? "This calculation only works for adults. While you're growing you need more, so ask a doctor or dietitian." : !kg ? "Log your body weight on the home screen first, then fill in the rest here." : "Fill this in to see how much you need per day."}</p>`}
+        : `<p class="soft">${age < 18 ? "This calculation only works for adults. While you're growing you need more, so ask a doctor or dietitian." : !kg ? "Log your body weight under Progress first, then fill in the rest here." : "Fill this in to see how much you need per day."}</p>`}
       <h2>Sex</h2>${pick("sex", [["m", "Male"], ["f", "Female"]], p.sex)}
       <form class="two" data-form="body"><label>Year of birth<input name="born" inputmode="numeric" value="${p.born || ""}" placeholder="2000" autocomplete="off" data-profile></label><label>Height in cm<input name="cm" inputmode="decimal" value="${p.cm || ""}" placeholder="180" autocomplete="off" data-profile></label></form>
-      <h2>Goal</h2>${pick("aim", Object.entries(WEIGHT_AIMS).map(([k, [l]]) => [k, l]), p.aim || "keep")}
+      <h2>Goal</h2>${pick("aim", Object.entries(WEIGHT_AIMS), p.aim || "keep")}
+      ${RATES[p.aim] ? `<h2>${WEIGHT_AIMS[p.aim]} per week</h2><div class="choices rates">${RATES[p.aim].map(r => { const o = calories({ ...p, rate: r }, kg); return `<button data-do="profile" data-k="rate" data-v="${r}" aria-pressed="${rateOf(p) === r}">${show(r)} kg${o ? `<small>${round(o.target)} kcal</small>` : ""}</button>`; }).join("")}</div>
+      ${!c ? "" : `<p class="soft gap">${c.capped ? `${round(c.target)} kcal is the lowest the app advises, because it's what your body needs at rest. That gives about ${show(Math.round(Math.abs(c.perWeek) * 20) / 20)} kg per week. To lose faster, move more.` : `${round(Math.abs(c.target - c.keep))} kcal a day ${p.aim === "lose" ? "less" : "more"} than you use. That's about ${show(Math.round(rateOf(p) * 52 / 12 * 10) / 10)} kg per month.`}</p>`}` : ""}
       <h2>A normal week</h2>${pick("daily", DAILY, p.daily || 1.55)}
       <p class="soft gap">${kg ? `Uses your latest weight, ${show(kg)} kg. ` : ""}This is an estimate and can be 10% off. Follow your weight for a few weeks and adjust.</p>`;
   },
@@ -393,9 +410,11 @@ function render() {
   }
   app.innerHTML = (notice ? `<p class="warn" role="alert">${notice}</p>` : "") + screens[name](id);
   app.className = name;
-  const main = ["home", "exercises", "history"].includes(name);
+  const main = ["home", "exercises", "progress", "history"].includes(name);
+  document.body.dataset.page = name;
+  document.querySelectorAll("meta[name=theme-color]").forEach(m => { const dark = m.media.includes("dark"); m.content = name === "home" ? (dark ? "#000000" : "#f2f2f7") : dark ? "#111418" : "#ffffff"; });
   tabs.hidden = !main;
-  if (main) tabs.innerHTML = [["home", "Workout"], ["exercises", "Exercises"], ["history", "History"]].map(([k, l]) => `<a href="#${k}" ${k === name ? 'aria-current="page"' : ""}>${icon(ICONS[k])}${l}</a>`).join("");
+  if (main) tabs.innerHTML = [["home", "Workout"], ["exercises", "Exercises"], ["progress", "Progress"], ["history", "History"]].map(([k, l]) => { const dot = k === "progress" && k !== name && photoCard(); return `<a href="#${k}" ${k === name ? 'aria-current="page"' : ""} ${dot ? `class="dot" aria-label="${l}, time for your weekly photo"` : ""}>${icon(ICONS[k])}${l}</a>`; }).join("");
   scrollTo(0, y); lastRoute = key; drawRest(); move(); photosAfterRender();
 }
 addEventListener("hashchange", () => {
@@ -470,8 +489,9 @@ const actions = {
   muscle({ m }) {
     app.querySelectorAll(".m").forEach(p => p.classList.toggle("on", p.dataset.m === m));
     const at = app.querySelector("[data-map]");
-    if (route()[0] === "home" && mapMode === "Strength") { const r = ranks(state)?.[m]; at.innerHTML = r ? `<b>${cap(m)}: ${TIERS[r.tier][0]}</b>, stronger than ${r.percent}%<br>${esc(rankFrom(r))}` : `${cap(m)}: no tier yet`; return; }
-    if (route()[0] === "home" && mapMode === "Goal") { const p = partOf(m), g = weekGoals(state).find(g => g.part === p); at.textContent = g ? `${p}: ${show(g.done)} of ${g.goal} sets` : `${p}: no goal`; return; }
+    if (!at) return;
+    if (route()[0] === "progress" && mapMode === "Strength") { const r = ranks(state)?.[m]; at.innerHTML = r ? `<b>${cap(m)}: ${TIERS[r.tier][0]}</b>, stronger than ${r.percent}%<br>${esc(rankFrom(r))}` : `${cap(m)}: no tier yet`; return; }
+    if (route()[0] === "home" || (route()[0] === "progress" && mapMode === "Goal")) { const p = partOf(m), g = weekGoals(state).find(g => g.part === p); at.textContent = g ? `${p}: ${show(g.done)} of ${g.goal} sets` : `${p}: no goal`; return; }
     const sets = muscleSets(state, route()[0] === "w" ? state.workouts.filter(w => w.id === route()[1]) : mapWorkouts())[m] || 0;
     at.textContent = `${cap(m)}: ${sets ? plural(sets, "set") : "not trained"}`;
   },
@@ -492,7 +512,7 @@ const actions = {
     put("routines", { id: newId(), name: maker.parts.slice(0, 3).join(" & ").slice(0, 30), items: maker.plan.map(({ ex, sets }) => ({ ex, sets })) });
     save(); await ask("Saved with your routines.", "OK", "Close");
   },
-  profile({ k, v }) { setProfile({ [k]: k === "daily" ? +v : v }); save(); render(); },
+  profile({ k, v }) { setProfile({ [k]: ["daily", "rate"].includes(k) ? +v : v }); save(); render(); },
   "lift-log"({ id }) { const { [id]: _, ...lifts } = state.profile.lifts; setProfile({ lifts }); save(); render(); },
   async start({ id }) {
     if (state.active) {
@@ -682,9 +702,22 @@ if (!location.hash) history.replaceState(null, "", "#home");
 render();
 sync(true);
 addEventListener("online", () => sync());
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { sync(); lookForUpdate(); } });
 navigator.storage?.persist?.();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+// A new version starts by itself, but only on a main screen where nothing is being typed, uploaded or timed. Otherwise at the next chance.
+let worker = null, newVersion = false;
+function lookForUpdate() { worker?.update().catch(() => {}); startNew(); }
+function startNew() {
+  if (!newVersion || syncing || rest || !["home", "exercises", "progress", "history"].includes(route()[0]) || document.activeElement?.matches("input, textarea, select") || document.querySelector("dialog[open], .ph-busy")) return;
+  newVersion = false; location.reload();
+}
+if ("serviceWorker" in navigator) {
+  const first = !navigator.serviceWorker.controller; // the very first visit already has the newest files
+  let seen = first;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (seen) { seen = false; return; } newVersion = true; startNew(); });
+  navigator.serviceWorker.register("sw.js").then(r => { worker = r; }).catch(() => {});
+  addEventListener("hashchange", startNew); setInterval(startNew, 5000);
+}
 // Keep the screen on during a workout
 let lock = null;
 const keepAwake = async () => { if (document.visibilityState === "visible" && state.active && !state.active.editing && route()[0] === "workout" && (!lock || lock.released)) try { lock = await navigator.wakeLock?.request("screen"); } catch {} else if (lock && route()[0] !== "workout") { lock.release(); lock = null; } };

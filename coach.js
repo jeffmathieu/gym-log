@@ -73,6 +73,19 @@ function weekGoals(state, now = Date.now()) {
   return Object.keys(PARTS).filter(p => state.profile?.goals?.[p] > 0).map(p => ({ part: p, goal: state.profile.goals[p], done: done[p] || 0, left: Math.max(0, state.profile.goals[p] - (done[p] || 0)) }));
 }
 
+// The routine that fills most of what is left this week, and the parts it is for. Also in Sources/Goals.swift: change both.
+// Not one you already did today. With no goals, or all of them reached, it is the one you did longest ago and parts is empty.
+function nextRoutine(state, now = Date.now()) {
+  const today = new Date(now).setHours(0, 0, 0, 0), goals = weekGoals(state, now), last = r => Math.max(0, ...state.workouts.filter(w => w.name === r.name && w.start <= now).map(w => w.start));
+  const some = state.routines.filter(r => r.items.length), rested = some.filter(r => last(r) < today);
+  const list = (rested.length ? rested : some).map(routine => {
+    const gives = partSets(state, [{ items: routine.items.map(i => ({ ex: i.ex, sets: Array.from({ length: i.sets }, () => ({})) })) }]);
+    return { routine, last: last(routine), fills: goals.reduce((n, g) => n + Math.min(g.left, gives[g.part] || 0), 0), parts: goals.filter(g => g.left && gives[g.part] >= 1.5).map(g => g.part) };
+  });
+  const best = list.reduce((a, b) => !a || b.fills > a.fills || (b.fills === a.fills && b.last < a.last) ? b : a, null);
+  return best && { routine: best.routine, parts: best.fills ? best.parts : [] };
+}
+
 /* ---------- plates ---------- */
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
 // Plates for one side. rest is what can't be made, in kg on the bar.
@@ -172,13 +185,17 @@ const promoted = (before, after) => Object.keys(after || {}).filter(m => before?
 
 /* ---------- calories ---------- */
 const DAILY = [[1.2, "Mostly sitting, no sport"], [1.375, "Sport 1 to 3 times a week"], [1.55, "Sport 3 to 5 times a week"], [1.725, "Sport 6 to 7 times a week"]];
-const WEIGHT_AIMS = { lose: ["Lose", .85], keep: ["Keep", 1], gain: ["Gain", 1.1] };
-// Mifflin-St Jeor. The target never goes below what your body needs at rest.
+const WEIGHT_AIMS = { lose: "Lose", keep: "Keep", gain: "Gain" };
+const RATES = { lose: [.25, .5, .75, 1], gain: [.1, .25, .5] }; // kg per week you can choose
+const KG = 7700; // kcal in a kg of body weight, the usual estimate
+const rateOf = p => !RATES[p?.aim] ? 0 : RATES[p.aim].includes(p.rate) ? p.rate : p.aim === "lose" ? .5 : .25;
+// Mifflin-St Jeor, plus or minus what the chosen kg per week takes. The target never goes below what your body needs at rest.
 function calories(p, kg, now = Date.now()) {
   const age = new Date(now).getFullYear() - p?.born;
   if (!(kg > 0) || !(p?.cm > 0) || !(age >= 18) || !p.sex) return null;
   const rest = 10 * kg + 6.25 * p.cm - 5 * age + (p.sex === "m" ? 5 : -161), keep = rest * (p.daily || 1.55);
-  return { rest, keep, target: Math.max(rest, keep * WEIGHT_AIMS[p.aim || "keep"][1]), protein: [1.6 * kg, 2.2 * kg] };
+  const wish = keep + (p.aim === "lose" ? -1 : 1) * rateOf(p) * KG / 7, target = Math.max(rest, wish);
+  return { rest, keep, target, capped: wish < rest, perWeek: (target - keep) * 7 / KG, protein: [1.6 * kg, 2.2 * kg] };
 }
 
 /* ---------- weight from Apple Health ---------- */
@@ -200,4 +217,4 @@ function addHealth(state, text) {
   return weights === state.weights ? state : { ...state, weights };
 }
 
-if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, partSets, weekGoals, mondayOf, stuck, advice, platesFor, PLATES, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx });
+if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, partSets, weekGoals, nextRoutine, mondayOf, stuck, advice, platesFor, PLATES, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, rateOf, RATES, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx });

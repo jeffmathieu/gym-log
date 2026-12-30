@@ -42,7 +42,7 @@ async function phStore(mode, work) {
 const PH_SET = "gym-log-photo-reminder"; // { on, until }
 let phReminder = {};
 const phRemind = change => { phReminder = { ...phReminder, ...change }; try { localStorage.setItem(PH_SET, JSON.stringify(phReminder)); } catch {} };
-const phDraw = () => { if (["home", "photos"].includes(route()[0]) && !document.activeElement?.matches("input:not([type=file]), textarea, select") && !document.querySelector("dialog[open]")) render(); };
+const phDraw = () => { if (["home", "progress", "photos"].includes(route()[0]) && !document.activeElement?.matches("input:not([type=file]), textarea, select") && !document.querySelector("dialog[open]")) render(); };
 async function phLoad() {
   try { phReminder = JSON.parse(localStorage.getItem(PH_SET)) || {}; } catch {}
   try { phIndex = (await phStore("readonly", photos => [photos.getAll()]))[0].sort((a, b) => b.t - a.t); phFailed = false; } catch { phFailed = true; }
@@ -68,7 +68,7 @@ async function photoInput(input) {
     await phStore("readwrite", (photos, files) => [photos.put(p), files.put({ buf: big, type: "image/jpeg" }, p.id), files.put({ buf: little, type: "image/jpeg" }, p.id + "-s")]);
     if (phIndex) phIndex = [p, ...phIndex].sort((a, b) => b.t - a.t); else await phLoad();
     phDraw();
-    if (route()[0] === "home" && await ask("Photo saved on this phone.", "See my photos", "Close")) go("photos");
+    if (route()[0] === "progress" && await ask("Photo saved on this phone.", "See my photos", "Close")) go("photos");
   } catch (e) {
     input.disabled = false; input.value = ""; label?.classList.remove("ph-busy");
     await ask(e?.name === "QuotaExceededError" ? "This phone has no space left for the photo. Free up some space and try again."
@@ -98,7 +98,7 @@ function photosScreen() {
     ${phIndex.length ? `<div class="grid">${phIndex.map(p => `<a class="ph-tile" href="#photos/${esc(p.id)}">${phImg(p.id + "-s")}<b>${phLabel(p)}</b><small>${phKg(p.t)}</small></a>`).join("")}</div>`
       : `<p class="soft empty">No photos yet. Add one each week to see the change.</p>`}
     <h2>Weekly reminder</h2><div class="choices">${[["on", "On"], ["off", "Off"]].map(([v, l]) => `<button data-do="photo-remind" data-v="${v}" aria-pressed="${(phReminder.on !== false) === (v === "on")}">${l}</button>`).join("")}</div>
-    <p class="soft ph-gap">Shows on the home screen when your last photo is a week old.</p>`;
+    <p class="soft ph-gap">Shows under Progress when your last photo is a week old.</p>`;
 }
 function phOne(p) {
   if (!p) return `${top_("Photo")}<p class="soft empty">This photo was deleted.</p>`;
