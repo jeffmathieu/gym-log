@@ -115,7 +115,8 @@ function choices(state, part, not = []) {
 }
 function pickOne(state, part, not, first, random) {
   const recent = new Set(byDate(state).slice(0, 30).flatMap(w => w.items.map(i => i.ex)));
-  const rate = x => (recent.has(x.id) ? 2.5 : 0) + (STAPLES.has(x.id) ? 1.5 : 0) + (compound(x) === first ? 1.5 : 0) + random() * 3;
+  const wanted = new Set((state.profile?.targets || []).map(t => exercisePlan(state, t)).filter(p => p && !p.reached && p.done < TIMES).map(p => p.x.id)); // goals you still have to train for this week
+  const rate = x => (wanted.has(x.id) ? 5 : 0) + (recent.has(x.id) ? 2.5 : 0) + (STAPLES.has(x.id) ? 1.5 : 0) + (compound(x) === first ? 1.5 : 0) + random() * 3;
   return choices(state, part, not).map(x => [rate(x), x]).sort((a, b) => b[0] - a[0])[0]?.[1];
 }
 const planLine = (state, x, part, aim) => ({ ex: x.id, part, sets: AIMS[aim].sets, goal: target(state, x, aim) });
@@ -198,6 +199,99 @@ function calories(p, kg, now = Date.now()) {
   return { rest, keep, target, capped: wish < rest, perWeek: (target - keep) * 7 / KG, protein: [1.6 * kg, 2.2 * kg] };
 }
 
+/* ---------- my goals ---------- */
+// A goal for an exercise { ex, kg, reps | reps | sec | km | min, from, start } or for your weight { kg, from, start }, and what to do for it this week.
+// Also in Sources/Targets.swift: change both.
+const goalValue = (x, t, s) => x.kind === "w" ? oneRepMax(s) : x.kind === "b" ? s.reps || 0 : x.kind === "t" ? s.sec || 0 : (t.km ? s.km : s.min) || 0;
+const targetText = (x, t) => x.kind === "w" ? `${show(t.kg)} kg × ${t.reps}` : x.kind === "b" ? `${t.reps} reps` : x.kind === "t" ? `${t.sec} s` : t.km ? `${show(t.km)} km` : `${show(t.min)} min`;
+const meets = (x, t, s) => x.kind === "w" ? s.kg >= t.kg && s.reps >= t.reps : goalValue(x, t, s) >= goalValue(x, t, t);
+// Careful guesses of how fast you get better per week: 1% stronger for a beginner, half of that once you are strong. Holds 5%, distance 10%.
+function paceOf(state, x, v) {
+  if (x.kind !== "w") return x.kind === "b" ? .01 : x.kind === "t" ? .05 : .1;
+  const limits = STANDARDS[x.id]?.[state.profile?.sex], kg = state.weights.reduce((a, w) => !a || w.id > a.id ? w : a, null)?.kg;
+  if (!limits || STANDARDS[x.id].reps || !kg) return .0075;
+  const tier = tierScore(v / kg, limits);
+  return tier < 2 ? .01 : tier < 3 ? .0075 : .005;
+}
+const baseOf = x => x.kind === "b" ? 30 : 0; // reps grow like the weight they stand for
+const weeksTo = (x, pace, now, goal) => Math.max(1, Math.ceil(Math.log((goal + baseOf(x)) / (now + baseOf(x))) / Math.log(1 + pace) - 1e-9));
+const grown = (x, pace, now, weeks) => (now + baseOf(x)) * (1 + pace) ** weeks - baseOf(x);
+// Your best of the past 90 days, or else of the last time you did it. A set filled in under 1-rep max counts too.
+function bestNow(state, x, t, now = Date.now()) {
+  const past = sessions(state, x.id, now + 1), recent = past.filter(s => now - s.start < 90 * 864e5), own = x.kind === "w" && state.profile?.lifts?.[x.id];
+  const sets = [...(recent.length ? recent : past.slice(0, 1)).flatMap(s => s.sets), ...(own ? [own] : [])].filter(s => goalValue(x, t, s) > 0);
+  return sets.length ? sets.reduce((a, b) => goalValue(x, t, b) > goalValue(x, t, a) ? b : a) : null;
+}
+const TIMES = 2; // times a week for an exercise with a goal
+function exercisePlan(state, t, now = Date.now()) {
+  const x = findEx(state, t.ex); if (!x) return null;
+  const goal = goalValue(x, t, t), best = bestNow(state, x, t, now), v = best ? goalValue(x, t, best) : 0, hit = sessions(state, x.id, now + 1).reverse().find(s => s.sets.some(s => meets(x, t, s)));
+  const done = sessions(state, x.id, now + 1).filter(s => s.start >= mondayOf(now)).length, routines = state.routines.filter(r => r.items.some(i => i.ex === x.id)).map(r => r.name);
+  const out = { t, x, best, done, routines, reached: hit?.start || null, share: hit ? 1 : goal > (t.from || 0) ? Math.max(0, Math.min(1, (v - (t.from || 0)) / (goal - (t.from || 0)))) : 0 };
+  if (hit) return out;
+  if (!best) return { ...out, step: null, text: x.kind === "c" ? "Do it once at an easy pace, so the app knows where you start." : "Do it once, so the app knows where you start." };
+  const ready = v >= goal, weeks = ready ? 0 : weeksTo(x, paceOf(state, x, v), v, goal);
+  if (x.kind === "c") {
+    const unit = t.km ? "km" : "min", long = Math.min(goal, Math.max(t.km ? .5 : 1, t.km ? Math.ceil(v * 1.1 * 2 - 1e-9) / 2 : Math.ceil(v * 1.1 - 1e-9))), easy = t.km ? Math.max(.5, Math.round(long * .6 * 2) / 2) : Math.max(1, Math.round(long * .6));
+    return { ...out, weeks, step: { [unit]: long }, text: `One long one of ${show(long)} ${unit} and an easy one of ${show(easy)} ${unit}.` };
+  }
+  if (ready) return { ...out, ready, weeks, step: { kg: t.kg, reps: t.reps }, text: `You look strong enough. After your warm-up, try ${targetText(x, t)}.` };
+  const tip = advice(state, x, now + 1);
+  const step = tip?.goal || { kg: best.kg, reps: best.reps };
+  return { ...out, weeks, step, text: `Do it twice, 3 sets each time. Try ${setText(x.kind, step)}${tip?.stuck ? ", lighter on purpose because you're stuck" : ""}.` };
+}
+// Up to three goals from near to far, most of them within about 12 weeks. For a weight that is more kg, or more reps when the next dumbbell is far away.
+function ideas(state, x, now = Date.now()) {
+  const best = bestNow(state, x, { km: 1 }, now); if (!best) return [];
+  const v = goalValue(x, { km: 1 }, best), pace = paceOf(state, x, v), far = [4, 8, 12].map(w => grown(x, pace, v, w)), all = new Map();
+  const reps = best.reps > 12 ? 10 : best.reps, step = stepOf(x, best.kg || 0);
+  const goals = x.kind === "b" ? far.map(n => ({ reps: Math.max(best.reps + 1, Math.round(n)) })) : x.kind === "t" ? far.map(n => ({ sec: Math.ceil(n / 5) * 5 })) : x.kind === "c" ? far.map(n => ({ km: Math.ceil(n) }))
+    : [...far.map(n => ({ kg: Math.floor(n / (reps > 1 ? 1 + reps / 30 : 1) / step + 1e-9) * step, reps })), { kg: best.kg + step, reps }, ...(best.reps <= 12 ? [{ kg: best.kg, reps: best.reps + 2 }] : [])];
+  for (const goal of goals) { const value = goalValue(x, goal, goal); if (value > v && (x.kind !== "w" || goal.kg > best.kg || goal.reps > best.reps || best.reps > 12)) all.set(targetText(x, goal), { goal, text: targetText(x, goal), weeks: weeksTo(x, pace, v, value) }); }
+  const list = [...all.values()].sort((a, b) => a.weeks - b.weeks);
+  return list.length > 3 ? [list[0], list[Math.floor(list.length / 2)], list.at(-1)] : list;
+}
+
+const dayOf = w => Date.parse(w.id.slice(3) + "T12:00"); // the day of a weigh-in
+// The average of the past week, because one morning can easily be a kilo off. Without one, the latest.
+function weightNow(state, now = Date.now()) {
+  const all = state.weights.filter(w => dayOf(w) <= now + 432e5).sort((a, b) => a.id < b.id ? -1 : 1), last = all.at(-1); if (!last) return null;
+  const week = all.filter(w => dayOf(last) - dayOf(w) < 6.5 * 864e5);
+  return week.reduce((t, w) => t + w.kg, 0) / week.length;
+}
+// Kg per week over the past four weeks, from the line that fits best. null with fewer than 4 times or less than 2 weeks.
+function weightTrend(state, now = Date.now()) {
+  const p = state.weights.filter(w => now - dayOf(w) < 28.5 * 864e5 && dayOf(w) <= now + 432e5).map(w => [dayOf(w) / 6048e5, w.kg]);
+  if (p.length < 4 || Math.max(...p.map(a => a[0])) - Math.min(...p.map(a => a[0])) < 2 - 1e-9) return null;
+  const mx = p.reduce((t, a) => t + a[0], 0) / p.length, my = p.reduce((t, a) => t + a[1], 0) / p.length;
+  return p.reduce((t, a) => t + (a[0] - mx) * (a[1] - my), 0) / p.reduce((t, a) => t + (a[0] - mx) ** 2, 0);
+}
+const lowestHealthy = cm => Math.ceil(18.5 * (cm / 100) ** 2); // a BMI of 18.5
+function weightPlan(state, now = Date.now()) {
+  const g = state.profile?.weightGoal, kg = weightNow(state, now); if (!g || !kg) return null;
+  const aim = g.kg < g.from ? "lose" : "gain", sign = aim === "lose" ? -1 : 1, left = Math.max(0, (g.kg - kg) * sign), reached = left < .05;
+  const out = { g, kg, aim, left, reached, share: Math.max(0, Math.min(1, 1 - left / Math.abs(g.kg - g.from))), weighed: state.weights.filter(w => dayOf(w) >= mondayOf(now) && dayOf(w) <= now + 432e5).length };
+  if (reached) return out;
+  if ((state.profile.aim || "keep") !== aim) return { ...out, off: true }; // Calories is set to something else
+  const latest = state.weights.reduce((a, w) => !a || w.id > a.id ? w : a, null).kg, c = calories(state.profile, latest, now); if (!c) return out;
+  const per = Math.abs(c.perWeek), trend = weightTrend(state, now), to = { ...out, c, per, weeks: per > .01 ? Math.ceil(left / per - 1e-9) : null, trend };
+  if (trend == null) return to;
+  const short = per - trend * sign, kcal = Math.min(300, Math.round(Math.abs(short) * KG / 7 / 50) * 50); // how much slower than planned
+  if (Math.abs(short) <= .15 || !kcal) return { ...to, verdict: "good" };
+  if (short > 0) return aim === "lose" && c.target - kcal < c.rest ? { ...to, verdict: "move" } : { ...to, verdict: "slow", kcal };
+  return { ...to, verdict: "fast", kcal };
+}
+// The weight plan in words, the same on phone and Mac
+function weightSteps(p) {
+  const r = n => show(Math.round(n / 10) * 10), less = p.aim === "lose" ? "less" : "more", more = p.aim === "lose" ? "more" : "less", speed = p.trend != null ? show(Math.abs(Math.round(p.trend * 10) / 10)) : "";
+  const wrong = p.trend != null && Math.round(p.trend * 10) * (p.aim === "lose" ? -1 : 1) <= 0, now = wrong ? `you're not ${p.aim === "lose" ? "losing" : "gaining"} yet` : `you ${p.aim} about ${speed} kg a week`;
+  return {
+    eat: `Eat about ${r(p.c.target)} kcal a day, with at least ${Math.round(p.c.protein[0])} g protein`,
+    check: p.verdict === "good" ? `On track: ${now}.` : p.verdict === "slow" ? `Slower than planned: ${now}. Eat about ${p.kcal} kcal a day ${less} than this.` : p.verdict === "fast" ? `Faster than planned: ${now}. Eat about ${p.kcal} kcal a day ${more} than this.`
+      : p.verdict === "move" ? `Slower than planned: ${now}. Don't eat less than this. Walk half an hour more a day.` : "After two weeks of weighing, the app checks if this works for you."
+  };
+}
+
 /* ---------- weight from Apple Health ---------- */
 // Lines like WEIGHT|2026-12-28T07:30:00+01:00|77,4 (the last one of a day counts). What you typed yourself or deleted stays as it is.
 function addHealth(state, text) {
@@ -217,4 +311,4 @@ function addHealth(state, text) {
   return weights === state.weights ? state : { ...state, weights };
 }
 
-if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, partSets, weekGoals, nextRoutine, mondayOf, stuck, advice, platesFor, PLATES, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, rateOf, RATES, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx });
+if (typeof module !== "undefined") Object.assign(module.exports, { PARTS, muscleSets, partSets, weekGoals, nextRoutine, mondayOf, stuck, advice, platesFor, PLATES, heat, AIMS, target, makePlan, swapLine, choices, liftMax, calories, rateOf, RATES, TIERS, tierScore, ranks, overall, promoted, addHealth, findEx, exercisePlan, ideas, targetText, weightNow, weightTrend, weightPlan, weightSteps, lowestHealthy, paceOf, weeksTo, goalValue, bestNow, meets });
